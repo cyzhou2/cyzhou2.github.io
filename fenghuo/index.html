@@ -86,7 +86,7 @@ var CFG = {
   hitPad: 34,           // 命中宽容度
   beaconGapMin: 2.4,    // 台子生成间隔（秒）
   beaconGapMax: 3.6,
-  missPenalty: 0.52,    // 漏掉一座台子扣掉的火量（从满火连漏两座即熄灭）
+  missPenalty: 0.5,     // 漏掉一座台子扣掉的火量（连续漏两座直接判负）
   goalDist: 14400,      // 传烽终点（世界积分 = 秒数 * 250）
   litHold: 0.6          // 点燃后短暂定格
 };
@@ -169,13 +169,23 @@ var G = {
   win: false,
   overT: 0,
   playTime: 0,
+  missStreak: 0,
   shake: 0,
   flash: 0,
   flashMiss: 0,
   fadeIn: 0,
   best: loadBest(),
+  opmode: 'key',        // 'key' | 'mouse'（电脑端操纵方式）
+  bgmOn: true,
   hidden: false
 };
+
+try {
+  var __om = localStorage.getItem('fenghuo.opmode');
+  if (__om === 'mouse' || __om === 'key') G.opmode = __om;
+  var __bm = localStorage.getItem('fenghuo.bgm');
+  if (__bm === '0') G.bgmOn = false;
+} catch (e) {}
 
 /* ---------- 输入 ---------- */
 var keys = { left: false, right: false };
@@ -195,6 +205,8 @@ window.addEventListener('keydown', function (e) {
   if (k === 'arrowleft' || k === 'a') { keys.left = true; e.preventDefault(); }
   if (k === 'arrowright' || k === 'd') { keys.right = true; e.preventDefault(); }
   if (k === 'r' && G.state !== 'title') { startGame(G.mode); }
+  if (k === 'm') { toggleOpMode(); }
+  if (k === 'n') { toggleBgm(); }
   if (k === 'p' && G.state === 'play') { G.state = 'pause'; }
   else if (k === 'p' && G.state === 'pause') { G.state = 'play'; }
 });
@@ -230,6 +242,7 @@ function startGame(mode) {
   G.mode = mode;
   G.state = 'play';
   G.t = 0; G.camX = 0; G.dist = 0; G.lit = 0;
+  G.missStreak = 0;
   G.beacons.length = 0; G.parts.length = 0;
   G.spawnT = 1.3;
   G.scrollZ = 0;
@@ -245,6 +258,7 @@ function goTitle() {
 }
 
 function tap(x, y) {
+  bgm.start();
   var k;
   for (k in btnRects) {
     var b = btnRects[k];
@@ -253,6 +267,8 @@ function tap(x, y) {
       else if (k === 'endless') { sfx.click(); startGame('endless'); }
       else if (k === 'again') { sfx.click(); startGame(G.mode); }
       else if (k === 'home') { sfx.click(); goTitle(); }
+      else if (k === 'opmode') { toggleOpMode(); }
+      else if (k === 'bgm') { toggleBgm(); }
       return;
     }
   }
@@ -320,10 +336,14 @@ function updatePlay(dt) {
   var want = 0;
   if (keys.left) want -= CFG.fireSpeed;
   if (keys.right) want += CFG.fireSpeed;
-  // 键盘优先：只有没按方向键时，鼠标/手指才接管
-  if (!keys.left && !keys.right && (ptr.down || ptr.hover)) {
-    var dd = ptr.x - f.x;
-    if (Math.abs(dd) > 2) want = clamp(dd * 9, -CFG.fireSpeed * 1.15, CFG.fireSpeed * 1.15);
+  // 按操纵方式：键盘模式只认键盘（鼠标按住拖动也允许），鼠标模式移动即控
+  if (!keys.left && !keys.right) {
+    var usePtr = PORTRAIT ? ptr.down
+      : (G.opmode === 'mouse' ? (ptr.hover || ptr.down) : ptr.down);
+    if (usePtr) {
+      var dd = ptr.x - f.x;
+      if (Math.abs(dd) > 2) want = clamp(dd * 9, -CFG.fireSpeed * 1.15, CFG.fireSpeed * 1.15);
+    }
   }
   if (G.demo) {
     var nb = nearestBeacon();
@@ -369,8 +389,8 @@ function updatePlay(dt) {
     }
 
     var pr = project(b.depth, b.off);
-    // 台子沿固定车道竖直滑下（横向不随深度扩散），便于提前预判
-    b.sx = W * 0.5 + b.off * ROAD_NEAR * 0.78;
+    // 横向位置随透视扩散：远处靠中间，靠近时向两侧展开
+    b.sx = pr.x;
     b.sy = pr.y; b.ss = pr.s;
 
     // 落到底部仍未点燃 → 记一次漏接，淡出消失
@@ -448,6 +468,7 @@ function lightBeacon(b) {
   b.litT = 0;
   b.emit = false;
   G.lit++;
+  G.missStreak = 0;
   G.fire.heat = 1;
   G.fire.pop = 1;
   G.flash = 0.55;
@@ -456,13 +477,14 @@ function lightBeacon(b) {
   sfx.ignite(G.lit);
 }
 
-// 漏掉一座：直接削去一大截火量 —— 满火连漏两座即熄灭
+// 漏掉一座：火量直接砍半并记一次连续漏接；连续漏两座判负
 function onMiss(b) {
+  G.missStreak = (G.missStreak || 0) + 1;
   G.fire.heat = Math.max(0, G.fire.heat - CFG.missPenalty);
-  G.flashMiss = 0.6;
-  G.shake = Math.max(G.shake, 5);
+  G.flashMiss = 0.7;
+  G.shake = Math.max(G.shake, 6);
   sfx.miss();
-  if (G.fire.heat <= 0) { G.fire.heat = 0; endGame(false); }
+  if (G.missStreak >= 2) { G.fire.heat = 0; endGame(false); }
 }
 
 function burst(x, y, n) {
@@ -1008,6 +1030,35 @@ function drawButton(key, label, sub, x, y, w, h, hot) {
   }
 }
 
+function drawToggle(key, x, y, label) {
+  ctx.font = fs(13) + 'px ' + SANS;
+  var w = Math.max(ctx.measureText(label).width + fs(30), fs(96));
+  var h = fs(30);
+  btnRects[key] = { x: x - w / 2, y: y - h / 2, w: w, h: h };
+  roundedRect(x - w / 2, y - h / 2, w, h, h / 2);
+  ctx.fillStyle = 'rgba(28,22,24,0.62)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(130,110,100,0.32)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(205,186,168,0.88)';
+  ctx.fillText(label, x, y + fs(4));
+}
+
+function toggleOpMode() {
+  G.opmode = (G.opmode === 'mouse') ? 'key' : 'mouse';
+  try { localStorage.setItem('fenghuo.opmode', G.opmode); } catch (e) {}
+  sfx.click();
+}
+
+function toggleBgm() {
+  G.bgmOn = !G.bgmOn;
+  try { localStorage.setItem('fenghuo.bgm', G.bgmOn ? '1' : '0'); } catch (e) {}
+  if (G.bgmOn) bgm.toggle(true); else bgm.toggle(false);
+  sfx.click();
+}
+
 function drawVignette() {
   var v = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.28, W / 2, H * 0.45, H * 1.02);
   v.addColorStop(0, 'rgba(0,0,0,0)');
@@ -1088,6 +1139,15 @@ function drawHUD() {
     ctx.fillText('关城在望 · 火不能断', W / 2, H * 0.088);
     ctx.globalAlpha = 1;
   }
+
+  if (G.missStreak > 0) {
+    ctx.textAlign = 'center';
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(G.t * 7);
+    ctx.fillStyle = '#ff7a5a';
+    ctx.font = '600 ' + fs(14) + 'px ' + SANS;
+    ctx.fillText('断火 ×' + G.missStreak + ' · 再漏一座即熄', W / 2, H * 0.165);
+    ctx.globalAlpha = 1;
+  }
 }
 
 function drawTitle() {
@@ -1136,6 +1196,10 @@ function drawTitle() {
   var bh = 76 * UI;
   drawButton('goal', '传 烽', '目标：抵达千里之外的关城', cx - total / 2, by, bw, bh);
   drawButton('endless', '无 尽', '目标：看这一夜能传多远', cx - total / 2 + bw + gap, by, bw, bh);
+
+  var sy2 = by + bh + fs(44);
+  drawToggle('opmode', cx - fs(104), sy2, '操纵 · ' + (G.opmode === 'mouse' ? '鼠标' : '键盘'));
+  drawToggle('bgm', cx + fs(104), sy2, '音乐 · ' + (G.bgmOn ? '开' : '关'));
 
   ctx.fillStyle = 'rgba(140,128,120,0.55)';
   ctx.font = fs(12) + 'px ' + SANS;
@@ -1328,6 +1392,92 @@ var sfx = (function () {
   };
 })();
 
+/* ---------- 背景音乐：低频 drone + 风声 + 远处鼓点（全部合成） ---------- */
+var bgm = (function () {
+  var ac = null, master = null, started = false;
+
+  function ensure() {
+    if (ac) {
+      if (ac.state === 'suspended' && ac.resume) ac.resume();
+      return ac;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      ac = new AC();
+      master = ac.createGain();
+      master.gain.value = 0;
+      master.connect(ac.destination);
+    } catch (e) { ac = null; return null; }
+    return ac;
+  }
+
+  function fade(target, dur) {
+    if (!ac || !master) return;
+    var t = ac.currentTime;
+    master.gain.cancelScheduledValues(t);
+    master.gain.setValueAtTime(master.gain.value, t);
+    master.gain.linearRampToValueAtTime(target, t + dur);
+  }
+
+  function build() {
+    var a = ensure();
+    if (!a || started) return;
+    started = true;
+
+    // 低频底噪
+    var o1 = a.createOscillator(); o1.type = 'sine'; o1.frequency.value = 55;
+    var g1 = a.createGain(); g1.gain.value = 0.10;
+    o1.connect(g1); g1.connect(master);
+
+    var o2 = a.createOscillator(); o2.type = 'sine'; o2.frequency.value = 82.5;
+    var g2 = a.createGain(); g2.gain.value = 0.045;
+    o2.connect(g2); g2.connect(master);
+
+    // 夜风：低通噪声 + 极慢 LFO
+    var n = Math.floor(a.sampleRate * 2);
+    var buf = a.createBuffer(1, n, a.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    var src = a.createBufferSource(); src.buffer = buf; src.loop = true;
+    var lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 360;
+    var wg = a.createGain(); wg.gain.value = 0.10;
+    src.connect(lp); lp.connect(wg); wg.connect(master);
+
+    var lfo = a.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.06;
+    var lfoG = a.createGain(); lfoG.gain.value = 0.05;
+    lfo.connect(lfoG); lfoG.connect(wg.gain);
+
+    o1.start(); o2.start(); src.start(); lfo.start();
+
+    // 远处的鼓点
+    (function drum() {
+      if (!started) return;
+      var t = a.currentTime;
+      var o = a.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(74, t);
+      o.frequency.exponentialRampToValueAtTime(38, t + 0.5);
+      var gg = a.createGain();
+      gg.gain.setValueAtTime(0.0001, t);
+      gg.gain.exponentialRampToValueAtTime(0.3, t + 0.012);
+      gg.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      o.connect(gg); gg.connect(master);
+      o.start(t); o.stop(t + 1.3);
+      setTimeout(drum, 2400 + Math.random() * 2800);
+    })();
+
+    fade(0.5, 3.0);
+  }
+
+  return {
+    start: function () { if (G.bgmOn) build(); },
+    toggle: function (on) {
+      if (on) { build(); fade(0.5, 1.4); }
+      else fade(0, 0.5);
+    }
+  };
+})();
+
 /* ============================================================
    总渲染
    ============================================================ */
@@ -1430,7 +1580,7 @@ try {
     for (var bi = 0; bi < G.beacons.length; bi++) {
       var bb = G.beacons[bi];
       var prb = project(bb.depth, bb.off);
-      bb.sx = W * 0.5 + bb.off * ROAD_NEAR * 0.78;
+      bb.sx = prb.x;
       bb.sy = prb.y; bb.ss = prb.s;
     }
     var bp = project(STOP_DEPTH, -0.44);
