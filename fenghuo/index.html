@@ -42,19 +42,23 @@
    ============================================================ */
 
 var W = 1280, H = 720;
-var GROUND_Y = 598;
-var FIRE_Y = 462;
+var HORIZON_Y = 196;     // 地平线（最远处）的屏幕 y
+var FIRE_Y = 560;        // 火团固定高度：靠下，只动横坐标
 var X_MIN = 132, X_MAX = 1148;
 var TAU = Math.PI * 2;
 
+var ROAD_FAR = 22;       // 远处道路半宽
+var ROAD_NEAR = 620;     // 近处道路半宽
+var STOP_DEPTH = 0.74;   // 台子停靠的深度（约等于火团所在高度）
+var DEPTH_SPEED = 0.36;  // 场景物体沿深度推进的速度（深度/秒）
+
 var CFG = {
-  scroll: 250,          // 场景前进速度 px/s
+  scroll: 250,          // 推进速度（换算成里程的基数）
   fireSpeed: 820,       // 火团横向最大速度
   fireDrag: 9.0,        // 跟随阻尼（越大越跟手）
   burnTime: 11,         // 满火到熄灭的秒数
   fireR: 46,            // 满火半径
   hitPad: 34,           // 命中宽容度
-  beaconDrift: 330,     // 烽火台滑入屏幕的速度
   beaconGapMin: 2.4,    // 台子生成间隔（秒）
   beaconGapMax: 3.6,
   stopHold: 3.8,        // 台子停靠等待点燃的秒数
@@ -72,6 +76,15 @@ function lerp(a, b, t) { return a + (b - a) * t; }
 function rand(a, b) { return a + Math.random() * (b - a); }
 function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
 function hash(n) { var s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+
+/* 深度投影：depth 0 = 最远（地平线），越大越近、越靠下、越大 */
+function project(depth, off) {
+  var t = Math.pow(clamp(depth, 0, 1.7), 1.25);
+  var y = HORIZON_Y + (H - HORIZON_Y) * t;
+  var hw = lerp(ROAD_FAR, ROAD_NEAR, t);
+  var s = lerp(0.13, 1.52, t);
+  return { x: W * 0.5 + off * hw, y: y, s: s, t: t };
+}
 
 function roundedRect(x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -121,6 +134,8 @@ var G = {
   dist: 0,
   fire: { x: 640, vx: 0, r: CFG.fireR, heat: 1, wob: 0, pop: 0 },
   beacons: [],
+  props: [],
+  scrollZ: 0,
   parts: [],
   spawnT: 1.4,
   lit: 0,
@@ -188,6 +203,7 @@ function startGame(mode) {
   G.t = 0; G.camX = 0; G.dist = 0; G.lit = 0;
   G.beacons.length = 0; G.parts.length = 0;
   G.spawnT = 1.3;
+  G.scrollZ = 0;
   G.fire = { x: 640, vx: 0, r: CFG.fireR, heat: 1, wob: 0, pop: 0 };
   G.over = false; G.win = false; G.overT = 0; G.fadeIn = 0; G.shake = 0; G.flash = 0;
   G.playTime = 0;
@@ -236,8 +252,8 @@ function update(dt) {
   if (G.state === 'play') updatePlay(dt);
   else if (G.state === 'end') updateEnd(dt);
 
-  // 标题与结算时背景仍缓缓流动，画面不至于死掉
-  if (G.state === 'title' || G.state === 'end') G.camX += 26 * dt;
+  // 标题与结算时场景仍缓缓流动，画面不至于死掉
+  if (G.state === 'title' || G.state === 'end') G.scrollZ += DEPTH_SPEED * 0.85 * dt;
 
   updateParts(dt);
 }
@@ -280,7 +296,7 @@ function updatePlay(dt) {
   }
   if (G.demo) {
     var nb = nearestBeacon();
-    want = nb ? clamp((nb.x - f.x) * 11, -CFG.fireSpeed * 1.15, CFG.fireSpeed * 1.15) : 0;
+    want = nb ? clamp((nb.sx - f.x) * 11, -CFG.fireSpeed * 1.15, CFG.fireSpeed * 1.15) : 0;
   }
   f.vx = lerp(f.vx, want, 1 - Math.exp(-CFG.fireDrag * dt));
   f.x = clamp(f.x + f.vx * dt, X_MIN, X_MAX);
@@ -303,47 +319,48 @@ function updatePlay(dt) {
     if (G.mode === 'goal' && G.dist > CFG.goalDist - 2400) G.spawnT += 0.6;
   }
 
-  // —— 台子 ——
+  // —— 台子（沿深度从远处流向近处）——
   var fxs = f.x + f.wob;
   for (var i = G.beacons.length - 1; i >= 0; i--) {
     var b = G.beacons[i];
     b.age += dt;
 
     if (b.phase === 'enter') {
-      b.v = CFG.beaconDrift;
-      b.x -= b.v * dt;
-      if (b.x <= b.place) { b.x = b.place; b.phase = 'wait'; b.hold = CFG.stopHold; b.ready = 0; }
+      b.depth += DEPTH_SPEED * dt;
+      if (b.depth >= STOP_DEPTH) { b.depth = STOP_DEPTH; b.phase = 'wait'; b.hold = CFG.stopHold; b.ready = 0; }
     } else if (b.phase === 'wait') {
       b.ready = Math.min(1, b.ready + dt * 4);
       b.hold -= dt;
-      if (b.hold <= 0) { b.phase = 'miss'; b.v = CFG.beaconDrift * 1.7; b.missT = 0; }
+      if (b.hold <= 0) { b.phase = 'miss'; b.missT = 0; }
     } else if (b.phase === 'lit') {
       b.litT += dt;
-      if (b.litT > CFG.litHold) { b.v = CFG.scroll; b.x -= b.v * dt; }
+      if (b.litT > CFG.litHold) b.depth += DEPTH_SPEED * 1.35 * dt;
       if (b.litT > 0.55) b.emit = true;
     } else if (b.phase === 'miss') {
       b.missT += dt;
-      b.v = CFG.scroll * 1.1;
-      b.x -= b.v * dt;
+      b.depth += DEPTH_SPEED * 1.25 * dt;
     }
+
+    var pr = project(b.depth, b.off);
+    b.sx = pr.x; b.sy = pr.y; b.ss = pr.s;
 
     // 点燃判定：只有停稳的台子可以接火
     if (b.phase === 'wait') {
-      var r = f.r + CFG.hitPad + b.w * 0.5;
-      if (Math.abs(b.x - fxs) < r) { lightBeacon(b); }
+      var r = f.r + CFG.hitPad + b.w * b.ss * 0.5;
+      if (Math.abs(b.sx - fxs) < r) lightBeacon(b);
     }
 
     // 余烬
     if (b.phase === 'lit' && b.emit && Math.random() < dt * 22) {
       G.parts.push({
-        x: b.x + rand(-16, 16), y: GROUND_Y - b.h - 14,
+        x: b.sx + rand(-18, 18) * b.ss, y: b.sy - b.h * b.ss - 14,
         vx: rand(-16, 16), vy: rand(-52, -20),
         g: -24, life: rand(0.8, 1.7), maxLife: 1.7,
-        size: rand(0.9, 2.4), warm: 1
+        size: rand(0.9, 2.4) * b.ss, warm: 1
       });
     }
 
-    if (b.x < -160) G.beacons.splice(i, 1);
+    if (b.depth > 1.16) G.beacons.splice(i, 1);
   }
 
   // 火团自己的火星
@@ -361,32 +378,32 @@ function updatePlay(dt) {
 }
 
 function spawnBeacon() {
-  var place = rand(W * 0.18, W * 0.82);
+  var off = rand(-0.72, 0.72);
   var tries = 0;
-  while (tries < 8) {
+  while (tries < 10) {
     var clash = false;
     for (var i = 0; i < G.beacons.length; i++) {
       var o = G.beacons[i];
-      if (o.phase !== 'lit' && Math.abs(o.place - place) < 210) { clash = true; break; }
+      if (o.phase !== 'lit' && Math.abs(o.off - off) < 0.33) { clash = true; break; }
     }
     if (!clash) break;
-    place = rand(W * 0.18, W * 0.82);
+    off = rand(-0.72, 0.72);
     tries++;
   }
   G.beacons.push({
-    x: W + 70,
-    place: place,
-    w: 74,
-    h: rand(124, 168),
+    depth: 0.02,
+    off: off,
+    w: 78,
+    h: rand(152, 198),
     phase: 'enter',
-    v: CFG.beaconDrift,
     hold: 0,
     ready: 0,
     litT: 0,
     missT: 0,
     age: 0,
     emit: false,
-    seed: rand(0, 1000)
+    seed: rand(0, 1000),
+    sx: W * 0.5, sy: HORIZON_Y, ss: 0.13
   });
 }
 
@@ -399,7 +416,7 @@ function lightBeacon(b) {
   G.fire.pop = 1;
   G.flash = 0.55;
   G.shake = 8;
-  burst(b.x, GROUND_Y - b.h - 12, 40);
+  burst(b.sx, b.sy - b.h * b.ss - 12, 40);
   sfx.ignite(G.lit);
 }
 
@@ -421,7 +438,7 @@ function nearestBeacon() {
   for (var i = 0; i < G.beacons.length; i++) {
     var b = G.beacons[i];
     if (b.phase !== 'wait') continue;
-    var d = Math.abs(b.x - (G.fire.x + G.fire.wob));
+    var d = Math.abs(b.sx - (G.fire.x + G.fire.wob));
     if (d < bd) { bd = d; best = b; }
   }
   return best;
@@ -448,73 +465,88 @@ function endGame(win) {
 }
 
 /* ============================================================
-   背景
+   背景：纵向透视，场景从远处（上方）流向近处（下方）
    ============================================================ */
 var stars = [];
 for (var si = 0; si < 120; si++) {
   stars.push({
     x: hash(si * 1.7) * W,
-    y: hash(si * 3.1) * (GROUND_Y * 0.6),
+    y: hash(si * 3.1) * (HORIZON_Y * 0.78),
     r: 0.5 + hash(si * 5.9) * 1.4,
     p: hash(si * 7.3) * TAU,
     s: 0.4 + hash(si * 9.7) * 1.8
   });
 }
 
+// 路边装饰：战旗 / 残垣 / 枯树，沿深度循环涌来
+var props = [];
+for (var qi = 0; qi < 15; qi++) {
+  props.push({
+    z: qi / 15,
+    off: (qi % 2 === 0 ? -1 : 1) * (1.28 + hash(qi * 2.3) * 0.7),
+    kind: qi % 3,
+    s: 0.82 + hash(qi * 4.1) * 0.45
+  });
+}
+G.props = props;
+
 function drawSky() {
-  var g = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  var g = ctx.createLinearGradient(0, 0, 0, HORIZON_Y + 92);
   g.addColorStop(0, '#030308');
-  g.addColorStop(0.42, '#07060c');
-  g.addColorStop(0.72, '#100a10');
-  g.addColorStop(1, '#221014');
+  g.addColorStop(0.5, '#060510');
+  g.addColorStop(0.82, '#0e0913');
+  g.addColorStop(1, '#1c1017');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, GROUND_Y + 2);
+  ctx.fillRect(0, 0, W, HORIZON_Y + 94);
 
   // 地平线余温
-  var hg = ctx.createRadialGradient(W * 0.62, GROUND_Y, 20, W * 0.62, GROUND_Y, 620);
-  hg.addColorStop(0, 'rgba(255,120,60,0.10)');
-  hg.addColorStop(0.45, 'rgba(180,70,40,0.045)');
+  var hg = ctx.createRadialGradient(W * 0.55, HORIZON_Y, 20, W * 0.55, HORIZON_Y, 560);
+  hg.addColorStop(0, 'rgba(255,120,60,0.12)');
+  hg.addColorStop(0.45, 'rgba(180,70,40,0.05)');
   hg.addColorStop(1, 'rgba(120,40,30,0)');
   ctx.fillStyle = hg;
-  ctx.fillRect(0, GROUND_Y - 640, W, 640);
+  ctx.fillRect(0, HORIZON_Y - 560, W, 560);
 
-  // 星
+  // 星（随前进极慢下移并循环）
+  var drift = (G.scrollZ * 30) % (HORIZON_Y * 0.78);
   for (var i = 0; i < stars.length; i++) {
     var s = stars[i];
-    var a = 0.18 + 0.5 * (0.5 + 0.5 * Math.sin(G.t * s.s + s.p));
+    var a = 0.16 + 0.5 * (0.5 + 0.5 * Math.sin(G.t * s.s + s.p));
     ctx.globalAlpha = a;
     ctx.fillStyle = '#cfd8ee';
+    var yy = s.y + drift;
+    if (yy > HORIZON_Y * 0.78) yy -= HORIZON_Y * 0.78;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, TAU);
+    ctx.arc(s.x, yy, s.r, 0, TAU);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
 
   // 月
-  var mx = W * 0.80, my = 108;
-  var halo = ctx.createRadialGradient(mx, my, 5, mx, my, 108);
-  halo.addColorStop(0, 'rgba(230,224,210,0.17)');
-  halo.addColorStop(0.4, 'rgba(210,200,190,0.05)');
+  var mx = W * 0.78, my = 92;
+  var halo = ctx.createRadialGradient(mx, my, 5, mx, my, 104);
+  halo.addColorStop(0, 'rgba(230,224,210,0.16)');
+  halo.addColorStop(0.4, 'rgba(210,200,190,0.045)');
   halo.addColorStop(1, 'rgba(190,180,170,0)');
   ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.arc(mx, my, 108, 0, TAU);
+  ctx.arc(mx, my, 104, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = 'rgba(236,230,216,0.80)';
+  ctx.fillStyle = 'rgba(236,230,216,0.78)';
   ctx.beginPath();
-  ctx.arc(mx, my, 22, 0, TAU);
+  ctx.arc(mx, my, 21, 0, TAU);
   ctx.fill();
   ctx.fillStyle = 'rgba(8,6,12,0.62)';
   ctx.beginPath();
-  ctx.arc(mx + 10, my - 7, 19.5, 0, TAU);
+  ctx.arc(mx + 9, my - 6, 18.5, 0, TAU);
   ctx.fill();
 
-  // 薄云
-  for (var c = 0; c < 3; c++) {
-    var cx = ((G.t * (5 + c * 2.5) + c * 430) % (W + 900)) - 450;
-    ctx.fillStyle = 'rgba(120,110,130,0.018)';
+  // 薄雾条，缓慢向下漂
+  for (var c = 0; c < 4; c++) {
+    var y2 = ((c * 62 + G.scrollZ * 40) % (HORIZON_Y + 40));
+    ctx.fillStyle = 'rgba(120,110,130,0.016)';
     ctx.beginPath();
-    ctx.ellipse(cx, 150 + c * 54, 300, 14 + c * 4, 0, 0, TAU);
+    ctx.ellipse(W * 0.5 + Math.sin(c * 2.1 + G.t * 0.2) * 240, y2, 430, 9, 0, 0, TAU);
     ctx.fill();
   }
 }
@@ -537,115 +569,173 @@ function ridgeLine(off, base, amp, f1, f2, ph) {
 
 function drawRidges() {
   ctx.fillStyle = '#17131f';
-  ridgeLine(G.camX * 0.08, 408, 92, 2.7, 6.1, 1.2);
-  ctx.fillStyle = '#110f17';
-  ridgeLine(G.camX * 0.17, 452, 70, 3.9, 8.3, 2.7);
-  ctx.fillStyle = '#0b0a10';
-  ridgeLine(G.camX * 0.30, 506, 48, 5.6, 12.4, 0.4);
+  ridgeLine(0, HORIZON_Y + 10, 92, 2.7, 6.1, 1.2);
+  ctx.fillStyle = '#100e16';
+  ridgeLine(160, HORIZON_Y + 34, 62, 3.9, 8.3, 2.7);
 }
 
+// 地平线上的关城剪影（固定的远方）
 function drawWall() {
-  var off = G.camX * 0.52;
-  var period = 520;
-  var start = -((off % period) + period) % period;
-  var baseY = 552;
-
-  for (var sx = start; sx < W + period; sx += period) {
-    // 关楼
-    ctx.fillStyle = '#0a090d';
-    ctx.fillRect(sx + 12, baseY - 96, 126, 96);
-    ctx.fillRect(sx + 2, baseY - 110, 146, 18);
-    ctx.fillRect(sx + 34, baseY - 128, 82, 20);
-    // 城垛
-    for (var k = 0; k < 4; k++) ctx.fillRect(sx + 6 + k * 38, baseY - 138, 22, 12);
-    // 墙体
-    ctx.fillRect(sx + 138, baseY - 50, period - 138, 50);
-    for (var k2 = 0; k2 < 4; k2++) ctx.fillRect(sx + 168 + k2 * 86, baseY - 62, 24, 14);
+  var baseY = HORIZON_Y + 2;
+  var period = 236;
+  ctx.fillStyle = '#0b0a0f';
+  for (var sx = -period; sx < W + period; sx += period) {
+    ctx.fillRect(sx, baseY - 26, period, 30);
+    ctx.fillRect(sx + 12, baseY - 40, 72, 15);
+    for (var k = 0; k < 3; k++) ctx.fillRect(sx + 16 + k * 24, baseY - 48, 14, 9);
+    ctx.fillRect(sx + 104, baseY - 33, 52, 8);
   }
-  // 墙根暖光
-  var lg = ctx.createLinearGradient(0, baseY - 20, 0, baseY + 8);
-  lg.addColorStop(0, 'rgba(255,130,60,0)');
-  lg.addColorStop(1, 'rgba(255,130,60,0.09)');
-  ctx.fillStyle = lg;
-  ctx.fillRect(0, baseY - 20, W, 28);
+  ctx.fillStyle = 'rgba(255,130,60,0.05)';
+  ctx.fillRect(0, baseY - 2, W, 3);
 }
 
 function drawGround() {
-  var g = ctx.createLinearGradient(0, GROUND_Y, 0, H);
-  g.addColorStop(0, '#0a090b');
-  g.addColorStop(0.4, '#070608');
+  var g = ctx.createLinearGradient(0, HORIZON_Y, 0, H);
+  g.addColorStop(0, '#0b0a0d');
+  g.addColorStop(0.3, '#08070a');
   g.addColorStop(1, '#050406');
   ctx.fillStyle = g;
-  ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+  ctx.fillRect(0, HORIZON_Y - 2, W, H - HORIZON_Y + 4);
 
-  // 地面细纹（随场景左移）
-  var seg = 46;
-  var off = (G.camX * 1.0) % seg;
-  ctx.strokeStyle = 'rgba(96,86,80,0.10)';
-  ctx.lineWidth = 1;
-  for (var i = -1; i < W / seg + 2; i++) {
-    var x = i * seg - off;
+  var phase = G.scrollZ % 1;
+
+  // 横向条带：随前进向下流动
+  var N = 30;
+  for (var k = 0; k < N; k++) {
+    var d = (k + phase) / N;
+    var pr = project(d, 0);
+    if (pr.y > H + 10) continue;
+    var a = 0.04 + 0.14 * pr.t;
+    ctx.strokeStyle = 'rgba(160,140,120,' + a.toFixed(3) + ')';
+    ctx.lineWidth = 0.6 + pr.t * 2.2;
     ctx.beginPath();
-    ctx.moveTo(x, GROUND_Y + 16 + hash(i * 1.3) * 90);
-    ctx.lineTo(x + seg * 0.5, GROUND_Y + 16 + hash(i * 2.7) * 90);
+    ctx.moveTo(0, pr.y);
+    ctx.lineTo(W, pr.y);
     ctx.stroke();
+  }
+
+  // 道路两条边线（从消失点放射）
+  ctx.strokeStyle = 'rgba(150,126,104,0.20)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.5 - ROAD_FAR, HORIZON_Y);
+  ctx.lineTo(W * 0.5 - ROAD_NEAR, H + 40);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(W * 0.5 + ROAD_FAR, HORIZON_Y);
+  ctx.lineTo(W * 0.5 + ROAD_NEAR, H + 40);
+  ctx.stroke();
+
+  // 路面碎石：透视流动
+  var M = 46;
+  for (var j = 0; j < M; j++) {
+    var dz = (j / M + phase * 1.31) % 1;
+    var off = (hash(j * 3.7) - 0.5) * 1.7;
+    var pp = project(dz, off);
+    if (pp.y > H + 6) continue;
+    ctx.fillStyle = 'rgba(126,110,98,' + (0.04 + 0.13 * pp.t).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(pp.x, pp.y, 0.5 + pp.t * 2.4, 0, TAU);
+    ctx.fill();
   }
 
   // 地平线
-  ctx.fillStyle = 'rgba(150,130,118,0.20)';
-  ctx.fillRect(0, GROUND_Y - 1, W, 2);
+  ctx.fillStyle = 'rgba(150,130,118,0.16)';
+  ctx.fillRect(0, HORIZON_Y - 1, W, 2);
 }
 
-function drawBanners() {
-  var period = 640;
-  var off = (G.camX * 0.9) % period;
-  for (var sx = -period - off; sx < W + period; sx += period) {
-    var h = 132 + hash((sx + G.camX * 0.9) * 0.01) * 46;
-    var top = GROUND_Y - h;
-    ctx.strokeStyle = 'rgba(70,62,58,0.55)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(sx, GROUND_Y + 4);
-    ctx.lineTo(sx, top);
-    ctx.stroke();
-    // 旗面（细长的战旗）
-    var w = 32, wob = Math.sin(G.t * 2.4 + sx * 0.02) * 7;
-    ctx.fillStyle = 'rgba(62,38,34,0.62)';
-    ctx.beginPath();
-    ctx.moveTo(sx + 1, top + 5);
-    ctx.quadraticCurveTo(sx + w * 0.6, top + 8 + wob, sx + w, top + 12);
-    ctx.lineTo(sx + w * 0.86, top + 34);
-    ctx.lineTo(sx + w * 0.95, top + 56);
-    ctx.lineTo(sx + w * 0.55, top + 48);
-    ctx.lineTo(sx + 1, top + 52);
-    ctx.closePath();
-    ctx.fill();
+function drawProps() {
+  for (var i = 0; i < G.props.length; i++) {
+    var p = G.props[i];
+    var d = (p.z + G.scrollZ) % 1;
+    if (d < 0.02) continue;
+    var pr = project(d, p.off);
+    if (pr.y > H + 70) continue;
+    ctx.save();
+    ctx.translate(pr.x, pr.y);
+    ctx.scale(pr.s * p.s, pr.s * p.s);
+    ctx.globalAlpha = clamp((d - 0.02) / 0.16, 0, 1) * 0.72;
+    if (p.kind === 0) drawFlagProp();
+    else if (p.kind === 1) drawRuinProp();
+    else drawTreeProp();
+    ctx.restore();
   }
+}
+
+function drawFlagProp() {
+  ctx.strokeStyle = 'rgba(76,66,60,0.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -170);
+  ctx.stroke();
+  var w = 48, wob = Math.sin(G.t * 2.4 + 1) * 8;
+  ctx.fillStyle = 'rgba(70,40,34,0.9)';
+  ctx.beginPath();
+  ctx.moveTo(1, -164);
+  ctx.quadraticCurveTo(w * 0.6, -160 + wob, w, -155);
+  ctx.lineTo(w * 0.86, -120);
+  ctx.lineTo(w * 0.95, -96);
+  ctx.lineTo(w * 0.55, -104);
+  ctx.lineTo(1, -100);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawRuinProp() {
+  ctx.fillStyle = 'rgba(26,21,30,0.95)';
+  ctx.fillRect(-46, -66, 92, 66);
+  ctx.fillRect(-40, -46, 80, 9);
+  for (var k = 0; k < 4; k++) ctx.fillRect(-44 + k * 24, -78, 15, 13);
+}
+
+function drawTreeProp() {
+  ctx.strokeStyle = 'rgba(34,28,36,0.95)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-4, -76);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(22,18,26,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(-4, -96, 40, 30, 0, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(14, -80, 26, 20, 0, 0, TAU);
+  ctx.fill();
 }
 
 /* ============================================================
    烽火台
    ============================================================ */
 function drawBeacon(b) {
-  var cx = b.x;
-  var baseY = GROUND_Y + 6;
-  var topY = GROUND_Y - b.h;
+  var p = project(b.depth, b.off);
   var a = 1;
 
-  if (b.phase === 'enter') a = clamp(b.age / 0.55, 0, 1);
-  else if (b.phase === 'miss') a = clamp(1 - b.missT / 2.4, 0, 1) * 0.8;
+  if (b.phase === 'enter') a = clamp(b.age / 0.5, 0, 1);
+  else if (b.phase === 'miss') a = clamp(1 - b.missT / 2.2, 0, 1) * 0.85;
   if (a <= 0.01) return;
 
   ctx.save();
   ctx.globalAlpha = a;
+  ctx.translate(p.x, p.y);
+  ctx.scale(p.s, p.s);
+
+  var topY = -b.h;
+
+  // 落地阴影
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 58, 13, 0, 0, TAU);
+  ctx.fill();
 
   // 塔身：梯形
   ctx.fillStyle = '#151119';
   ctx.beginPath();
-  ctx.moveTo(cx - 46, baseY);
-  ctx.lineTo(cx - 30, topY + 12);
-  ctx.lineTo(cx + 30, topY + 12);
-  ctx.lineTo(cx + 46, baseY);
+  ctx.moveTo(-46, 0);
+  ctx.lineTo(-30, topY + 12);
+  ctx.lineTo(30, topY + 12);
+  ctx.lineTo(46, 0);
   ctx.closePath();
   ctx.fill();
 
@@ -656,26 +746,26 @@ function drawBeacon(b) {
     var yy = topY + 34 + r * ((b.h - 34) / 5);
     var half = (30 + (1 - (yy - topY) / b.h) * 16) * 0.55;
     ctx.beginPath();
-    ctx.moveTo(cx - half, yy);
-    ctx.lineTo(cx + half, yy);
+    ctx.moveTo(-half, yy);
+    ctx.lineTo(half, yy);
     ctx.stroke();
   }
 
   // 台面 + 垛口
   ctx.fillStyle = '#241c26';
-  ctx.fillRect(cx - 40, topY - 2, 80, 16);
+  ctx.fillRect(-40, topY - 2, 80, 16);
   ctx.fillStyle = 'rgba(150,130,120,0.14)';
-  ctx.fillRect(cx - 40, topY - 2, 80, 2);
+  ctx.fillRect(-40, topY - 2, 80, 2);
   ctx.fillStyle = '#2a2028';
-  for (var k = 0; k < 5; k++) ctx.fillRect(cx - 40 + k * 16.5, topY - 13, 11, 11);
+  for (var k = 0; k < 5; k++) ctx.fillRect(-40 + k * 16.5, topY - 13, 11, 11);
 
   // 火盆
   ctx.fillStyle = '#2f2222';
   ctx.beginPath();
-  ctx.moveTo(cx - 16, topY - 2);
-  ctx.lineTo(cx + 16, topY - 2);
-  ctx.lineTo(cx + 11, topY - 15);
-  ctx.lineTo(cx - 11, topY - 15);
+  ctx.moveTo(-16, topY - 2);
+  ctx.lineTo(16, topY - 2);
+  ctx.lineTo(11, topY - 15);
+  ctx.lineTo(-11, topY - 15);
   ctx.closePath();
   ctx.fill();
 
@@ -685,41 +775,41 @@ function drawBeacon(b) {
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    var gr = ctx.createRadialGradient(cx, fy, 2, cx, fy, 96 * fl);
+    var gr = ctx.createRadialGradient(0, fy, 2, 0, fy, 96 * fl);
     gr.addColorStop(0, 'rgba(255,238,200,0.85)');
     gr.addColorStop(0.18, 'rgba(255,182,86,0.6)');
     gr.addColorStop(0.5, 'rgba(255,112,40,0.16)');
     gr.addColorStop(1, 'rgba(255,80,20,0)');
     ctx.fillStyle = gr;
     ctx.beginPath();
-    ctx.arc(cx, fy, 96 * fl, 0, TAU);
+    ctx.arc(0, fy, 96 * fl, 0, TAU);
     ctx.fill();
     ctx.restore();
 
-    flameShape(cx, fy + 8, 20, 44 + Math.sin(G.t * 9 + b.seed) * 6,
+    flameShape(0, fy + 8, 20, 44 + Math.sin(G.t * 9 + b.seed) * 6,
       Math.sin(G.t * 5 + b.seed) * 4, 'rgba(255,132,40,0.85)');
-    flameShape(cx, fy + 8, 12, 27 + Math.sin(G.t * 12 + b.seed) * 5,
+    flameShape(0, fy + 8, 12, 27 + Math.sin(G.t * 12 + b.seed) * 5,
       Math.sin(G.t * 6 + b.seed) * 2, 'rgba(255,222,146,0.95)');
   } else if (b.phase === 'wait') {
     var pulse = 0.5 + 0.5 * Math.sin(G.t * 6 + b.seed);
     ctx.fillStyle = 'rgba(255,150,60,' + (0.25 + 0.45 * pulse).toFixed(2) + ')';
     ctx.beginPath();
-    ctx.arc(cx, topY - 18, 4 + 2 * pulse, 0, TAU);
+    ctx.arc(0, topY - 18, 4 + 2 * pulse, 0, TAU);
     ctx.fill();
 
     ctx.globalAlpha = a * (0.45 + 0.4 * pulse);
     ctx.fillStyle = '#ffbe6e';
     var by = topY - 50 + Math.sin(G.t * 4 + b.seed) * 3;
     ctx.beginPath();
-    ctx.moveTo(cx - 9, by);
-    ctx.lineTo(cx + 9, by);
-    ctx.lineTo(cx, by + 12);
+    ctx.moveTo(-9, by);
+    ctx.lineTo(9, by);
+    ctx.lineTo(0, by + 12);
     ctx.closePath();
     ctx.fill();
     ctx.globalAlpha = a;
   } else {
     ctx.fillStyle = 'rgba(90,72,66,0.3)';
-    ctx.fillRect(cx - 4, topY - 22, 8, 9);
+    ctx.fillRect(-4, topY - 22, 8, 9);
   }
 
   ctx.restore();
@@ -797,6 +887,15 @@ function drawFire() {
   ctx.fill();
 
   ctx.restore();
+
+  // 火光照地
+  var gg = ctx.createRadialGradient(x, FIRE_Y + 30, 4, x, FIRE_Y + 30, R * 3.8);
+  gg.addColorStop(0, 'rgba(255,150,60,' + (0.09 * lvl).toFixed(3) + ')');
+  gg.addColorStop(1, 'rgba(255,120,40,0)');
+  ctx.fillStyle = gg;
+  ctx.beginPath();
+  ctx.ellipse(x, FIRE_Y + 30, R * 3.8, R * 1.15, 0, 0, TAU);
+  ctx.fill();
 
   // 弱火时的黑烟
   if (h < 0.42 && Math.random() < 0.35) {
@@ -941,6 +1040,10 @@ function drawTitle() {
   ctx.save();
   var a = clamp(G.fadeIn * 1.4, 0, 1);
   ctx.globalAlpha = a;
+
+  // 压暗背景，让标题浮出来
+  ctx.fillStyle = 'rgba(4,3,6,0.46)';
+  ctx.fillRect(0, 0, W, H);
 
   // 标题底晕
   var bg = ctx.createRadialGradient(W / 2, 250, 40, W / 2, 250, 520);
@@ -1172,7 +1275,7 @@ function render() {
   drawRidges();
   drawWall();
   drawGround();
-  drawBanners();
+  drawProps();
 
   for (var i = 0; i < G.beacons.length; i++) drawBeacon(G.beacons[i]);
   drawParts();
@@ -1214,7 +1317,7 @@ try {
   var qs = new URLSearchParams(location.search);
   if (qs.get('scroll')) CFG.scroll = Math.max(40, +qs.get('scroll') || CFG.scroll);
   if (qs.get('burn')) CFG.burnTime = Math.max(1, +qs.get('burn') || CFG.burnTime);
-  if (qs.get('drift')) CFG.beaconDrift = Math.max(40, +qs.get('drift') || CFG.beaconDrift);
+  if (qs.get('drift')) DEPTH_SPEED = Math.max(0.06, +qs.get('drift') || DEPTH_SPEED);
   G.demo = qs.get('demo') === '1';
   if (qs.get('shot')) {
     __shot = true;
@@ -1229,6 +1332,7 @@ try {
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (qs.get('reset')) { try { localStorage.removeItem('fenghuo.best.v1'); } catch (e) {} G.best = { goal: 0, endless: 0 }; }
   var autoMode = qs.get('auto');
   if (autoMode === 'goal' || autoMode === 'endless') {
     startGame(autoMode);
@@ -1240,16 +1344,18 @@ try {
     G.spawnT = 1e9;
     G.frozen = true;
     G.lit = 6;
+    G.scrollZ = 3.4;
     G.fire = { x: 700, vx: 0, r: CFG.fireR, heat: 0.92, wob: 0, pop: 0.55 };
     G.beacons = [
-      { x: 452, place: 452, w: 76, h: 158, phase: 'lit', v: 0, hold: 0, ready: 1, litT: 4, missT: 0, age: 9, emit: true, seed: 11 },
-      { x: 934, place: 934, w: 76, h: 142, phase: 'wait', v: 0, hold: 99, ready: 1, litT: 0, missT: 0, age: 9, emit: false, seed: 22 }
+      { depth: STOP_DEPTH, off: -0.44, w: 78, h: 182, phase: 'lit', hold: 0, ready: 1, litT: 4, missT: 0, age: 9, emit: true, seed: 11, sx: 0, sy: 0, ss: 1 },
+      { depth: STOP_DEPTH, off: 0.5, w: 78, h: 162, phase: 'wait', hold: 99, ready: 1, litT: 0, missT: 0, age: 9, emit: false, seed: 22, sx: 0, sy: 0, ss: 1 }
     ];
+    var bp = project(STOP_DEPTH, -0.44);
     for (var pi = 0; pi < 90; pi++) {
       var near = pi < 60;
       G.parts.push({
-        x: near ? 452 + rand(-70, 70) : 700 + rand(-90, 90),
-        y: near ? (GROUND_Y - 178 + rand(-70, 30)) : (FIRE_Y + rand(-120, 20)),
+        x: near ? bp.x + rand(-70, 70) : 700 + rand(-90, 90),
+        y: near ? (bp.y - 190 + rand(-70, 40)) : (FIRE_Y + rand(-120, 20)),
         vx: 0, vy: 0, g: 0, life: rand(0.5, 2), maxLife: 2,
         size: rand(0.7, 2.6), warm: 1
       });
