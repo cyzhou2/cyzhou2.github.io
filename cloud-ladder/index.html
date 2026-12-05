@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14132b">
+  <title>云梯之上 · Cloud Ladder</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop stop-color='%23ffd98e'/%3E%3Cstop offset='1' stop-color='%23ff826f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%231d1c3f'/%3E%3Cpath d='M16 43c0-5 4-8 9-8 2-7 8-11 14-9 6-1 11 3 11 9 4 0 7 3 7 7 0 4-3 7-7 7H18c-3 0-5-2-5-5z' fill='url(%23g)'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <canvas id="game" aria-label="云梯之上游戏画面"></canvas>
+
+    <header id="hud" aria-live="polite">
+      <div class="score-block">
+        <div class="score-label">SCORE</div>
+        <div class="score-value" id="scoreValue">0</div>
+        <div class="score-sub" id="scoreSub">海拔 0 m　·　★ 0</div>
+      </div>
+      <div class="hud-actions">
+        <button id="muteBtn" class="icon-btn" type="button" aria-label="静音">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mutePath" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        </button>
+        <button id="pauseBtn" class="icon-btn" type="button" aria-label="暂停">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zm7 0h3v14h-3z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="altitudeRail" aria-hidden="true">
+      <div class="rail-line"><div class="rail-fill" id="railFill"></div></div>
+      <div class="rail-dot" id="railDot"></div>
+      <div class="rail-caption">云海</div>
+    </div>
+
+    <div id="dangerWash" aria-hidden="true"></div>
+
+    <div id="hint" aria-hidden="true">
+      <span><kbd>←</kbd><kbd>→</kbd> 移动</span>
+      <span><kbd>↑</kbd> 爬梯 / 跳</span>
+      <span><kbd>↓</kbd> 下梯</span>
+      <span><kbd>空格</kbd> 跳跃</span>
+    </div>
+
+    <div id="toast" role="status"></div>
+
+    <section id="startScreen" class="screen">
+      <div class="panel start-panel">
+        <div class="eyebrow"><span class="dot"></span> ENDLESS SKY CLIMBER</div>
+        <h1>云梯<span>之上</span></h1>
+        <p class="tagline">云海正在缓缓下沉。抓住绳索，跃过断口，<br>向没有尽头的天空进发。</p>
+
+        <div class="rules">
+          <div class="rule">
+            <div class="rule-icon">☁</div>
+            <div><b>云朵会托住你</b><span>只能从上方落到云朵上</span></div>
+          </div>
+          <div class="rule">
+            <div class="rule-icon">≋</div>
+            <div><b>绳索是上升的捷径</b><span>靠近后按 ↑ / ↓ 攀爬</span></div>
+          </div>
+          <div class="rule">
+            <div class="rule-icon">⤴</div>
+            <div><b>断开的云朵要起跳</b><span>按住方向键，空格跳过去</span></div>
+          </div>
+          <div class="rule">
+            <div class="rule-icon">✦</div>
+            <div><b>收集星光加分</b><span>越往上，下沉得越快</span></div>
+          </div>
+        </div>
+
+        <button id="startBtn" class="primary" type="button">
+          <span>开始攀爬</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </button>
+
+        <div class="panel-foot">
+          <span class="key-hint-desktop">方向键 / WASD 移动 · 空格跳跃 · P 暂停</span>
+          <span class="key-hint-touch">左侧方向键移动 · ↑ 攀爬 · 右下跳跃</span>
+          <span class="best-chip">最佳 <b id="startBest">0</b></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="gameoverScreen" class="screen hidden">
+      <div class="panel over-panel">
+        <div class="eyebrow"><span class="dot coral"></span> RUN OVER</div>
+        <h2>坠入云海</h2>
+        <div class="final-score"><span id="finalScore">0</span><small>分</small></div>
+        <div id="recordTag" class="record hidden">✦ 新纪录 ✦</div>
+        <div class="stats">
+          <div><span>最高海拔</span><b id="finalAlt">0 m</b></div>
+          <div><span>收集星光</span><b id="finalStars">0</b></div>
+          <div><span>坚持时间</span><b id="finalTime">0.0s</b></div>
+        </div>
+        <button id="restartBtn" class="primary" type="button">
+          <span>再爬一次</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg>
+        </button>
+        <div class="panel-foot"><span>按 空格 / R 重新开始</span><span class="best-chip">最佳 <b id="overBest">0</b></span></div>
+      </div>
+    </section>
+
+    <section id="pauseScreen" class="screen hidden">
+      <div class="panel pause-panel">
+        <div class="eyebrow"><span class="dot"></span> PAUSED</div>
+        <h2>歇一会儿</h2>
+        <p class="tagline">云海暂时停住了。</p>
+        <button id="resumeBtn" class="primary" type="button"><span>继续攀爬</span></button>
+        <div class="panel-foot"><span>按 P / Esc 继续</span></div>
+      </div>
+    </section>
+
+    <div id="touch" class="touch" aria-hidden="true">
+      <div class="dpad">
+        <button class="ctrl up" data-btn="up" type="button" aria-label="向上 / 爬梯">▲</button>
+        <button class="ctrl left" data-btn="left" type="button" aria-label="向左">◀</button>
+        <button class="ctrl down" data-btn="down" type="button" aria-label="向下 / 下梯">▼</button>
+        <button class="ctrl right" data-btn="right" type="button" aria-label="向右">▶</button>
+      </div>
+      <button class="ctrl jump" data-btn="jump" type="button" aria-label="跳跃">跳</button>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
