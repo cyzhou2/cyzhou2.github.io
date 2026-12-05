@@ -54,7 +54,7 @@
   window.addEventListener('unhandledrejection', (e) => showFatal('运行错误：' + (e.reason && e.reason.message ? e.reason.message : e.reason)));
 
   // ---------------------------------------------------------------- save
-  const SAVE_KEY = 'mc_steel_gun_brawl_v1';
+  const SAVE_KEY = 'mc_steel_gun_brawl_v2';
   function readSave() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -962,7 +962,6 @@
       const factor = this.timeFactor();
       const levelEarned = Math.round(this.levelXp * factor);
       this.run.score += levelEarned;
-      this.levelBase = { ...this.run };
       const best = save.best[this.levelIndex] || 0;
       if (levelEarned > best) save.best[this.levelIndex] = levelEarned;
       const bestTime = save.bestTime[this.levelIndex];
