@@ -30,6 +30,14 @@
     toast: $('toast'),
     muteBtn: $('muteBtn'),
     pauseBtn: $('pauseBtn'),
+    powerMagnet: $('powerMagnet'),
+    powerFeather: $('powerFeather'),
+    magnetTime: $('magnetTime'),
+    featherTime: $('featherTime'),
+    magnetBar: $('magnetBar'),
+    featherBar: $('featherBar'),
+    joystick: $('joystick'),
+    joystickKnob: $('joystickKnob'),
   };
 
   const TAU = Math.PI * 2;
@@ -58,13 +66,13 @@
      ------------------------------------------------------------ */
   const PHYS = {
     gravity: 1720,
-    moveSpeed: 198,
-    groundAccel: 1850,
-    airAccel: 1180,
+    moveSpeed: 220,
+    groundAccel: 1900,
+    airAccel: 1260,
     groundFriction: 2250,
     airFriction: 420,
-    jumpVelocity: -440,
-    climbSpeed: 128,
+    jumpVelocity: -462,
+    climbSpeed: 136,
     maxFall: 930,
     coyote: 0.105,
     jumpBuffer: 0.13,
@@ -72,10 +80,19 @@
     playerH: 42,
   };
 
+  const ITEM = {
+    magnetDuration: 10,
+    featherDuration: 8,
+    magnetRange: 270,
+    magnetPull: 620,
+    pickupRadius: 36,
+  };
+
   const world = {
     clouds: [],
     ladders: [],
     stars: [],
+    items: [],
     particles: [],
     motes: [],
   };
@@ -88,8 +105,11 @@
     meters: 0,
     maxAltitude: 0,
     starsCollected: 0,
+    itemsCollected: 0,
     elapsed: 0,
     best: 0,
+    bestAltitude: 0,
+    skyBestAltitude: 0,
     shake: 0,
     flash: 0,
     nearLadder: null,
@@ -99,6 +119,8 @@
     lastStars: -1,
     bridgeHintShown: false,
     hintFaded: false,
+    magnetTime: 0,
+    featherTime: 0,
   };
 
   const player = {
@@ -114,6 +136,7 @@
     coyote: 0,
     jumpBuffer: 0,
     jumpCut: false,
+    ladderLock: 0,
     walkPhase: 0,
     climbPhase: 0,
     squash: 0,
@@ -129,13 +152,26 @@
     down: false,
     jumpHeld: false,
     jumpPressed: false,
+    joyX: 0,
+    joyY: 0,
   };
 
   const gen = {
     rowY: 0,
     rows: 0,
     lastAnchor: null,
+    lastRowClouds: [],
+    itemsSpawned: 0,
     seed: Math.random() * 1e9,
+  };
+
+  const joystick = {
+    active: false,
+    pointerId: null,
+    wasUp: false,
+    centerX: 0,
+    centerY: 0,
+    radius: 1,
   };
 
   const skyStars = [];
@@ -177,6 +213,7 @@
 
     if (game.mode === 'start') {
       game.cameraY = -H * 0.64;
+      if (gen.lastAnchor) player.x = gen.lastAnchor.cx;
     }
   }
 
@@ -274,6 +311,14 @@
         tone(1320, 1320, 0.24, 'sine', 0.035, 0.055);
       },
       grab() { tone(420, 500, 0.08, 'triangle', 0.022, 0); },
+      magnet() {
+        tone(620, 880, 0.2, 'triangle', 0.04, 0);
+        tone(880, 1180, 0.22, 'sine', 0.03, 0.08);
+      },
+      feather() {
+        tone(760, 1080, 0.32, 'sine', 0.035, 0);
+        tone(1040, 1350, 0.35, 'sine', 0.025, 0.09);
+      },
       over() {
         tone(330, 250, 0.28, 'triangle', 0.05, 0);
         tone(250, 130, 0.55, 'sine', 0.055, 0.18);
@@ -313,6 +358,9 @@
     input.jumpPressed = false;
     jumpKeys.clear();
     refreshJumpHeld();
+    joystick.active = false;
+    joystick.pointerId = null;
+    resetJoystickVisual();
     document.querySelectorAll('.ctrl.pressed').forEach((b) => b.classList.remove('pressed'));
   }
 
@@ -372,55 +420,128 @@
     if (code === 'Space') releaseJumpKey(code);
   }
 
-  function bindTouchControls() {
-    const buttons = document.querySelectorAll('[data-btn]');
-    buttons.forEach((btn) => {
-      const key = btn.dataset.btn;
-      let active = false;
+  function resetJoystickVisual() {
+    input.joyX = 0;
+    input.joyY = 0;
+    joystick.wasUp = false;
+    if (els.joystick) els.joystick.classList.remove('active');
+    if (els.joystickKnob) {
+      els.joystickKnob.style.transform = 'translate(-50%, -50%)';
+    }
+  }
 
+  function bindTouchControls() {
+    const jumpBtn = document.querySelector('[data-btn="jump"]');
+    if (jumpBtn) {
+      let active = false;
       const down = (e) => {
         e.preventDefault();
         if (active) return;
         active = true;
-        btn.classList.add('pressed');
+        jumpBtn.classList.add('pressed');
         audio.ensure();
         if (game.mode !== 'playing') return;
-        if (key === 'jump') {
-          input.jumpPressed = true;
-          pressJumpKey('touch-jump');
-        } else if (key === 'up') {
-          input.up = true;
-          if (!player.climbing) input.jumpPressed = true;
-          pressJumpKey('touch-up');
-        } else if (key === 'down') {
-          input.down = true;
-        } else if (key === 'left') {
-          input.left = true;
-        } else if (key === 'right') {
-          input.right = true;
-        }
+        input.jumpPressed = true;
+        pressJumpKey('touch-jump');
       };
-
       const up = (e) => {
         if (e) e.preventDefault();
         if (!active) return;
         active = false;
-        btn.classList.remove('pressed');
-        if (key === 'jump') releaseJumpKey('touch-jump');
-        else if (key === 'up') {
-          input.up = false;
-          releaseJumpKey('touch-up');
-        } else if (key === 'down') input.down = false;
-        else if (key === 'left') input.left = false;
-        else if (key === 'right') input.right = false;
+        jumpBtn.classList.remove('pressed');
+        releaseJumpKey('touch-jump');
       };
+      jumpBtn.addEventListener('pointerdown', down);
+      jumpBtn.addEventListener('pointerup', up);
+      jumpBtn.addEventListener('pointercancel', up);
+      jumpBtn.addEventListener('pointerleave', up);
+      jumpBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
 
-      btn.addEventListener('pointerdown', down);
-      btn.addEventListener('pointerup', up);
-      btn.addEventListener('pointercancel', up);
-      btn.addEventListener('pointerleave', up);
-      btn.addEventListener('contextmenu', (e) => e.preventDefault());
-    });
+    bindJoystick();
+  }
+
+  function updateJoystick(clientX, clientY) {
+    const dx0 = clientX - joystick.centerX;
+    const dy0 = clientY - joystick.centerY;
+    const len = Math.hypot(dx0, dy0) || 1;
+    const max = joystick.radius;
+    const capped = Math.min(len, max);
+    const nx = (dx0 / len) * (capped / max);
+    const ny = (dy0 / len) * (capped / max);
+    const dx = nx * max;
+    const dy = ny * max;
+
+    if (els.joystickKnob) {
+      els.joystickKnob.style.transform =
+        'translate(-50%, -50%) translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+    }
+
+    input.joyX = clamp(nx, -1, 1);
+    input.joyY = clamp(ny, -1, 1);
+
+    const dead = 0.22;
+    input.left = input.joyX < -dead;
+    input.right = input.joyX > dead;
+    input.up = input.joyY < -0.28;
+    input.down = input.joyY > 0.32;
+
+    if (game.mode === 'playing' && input.up && !joystick.wasUp && !player.climbing) {
+      input.jumpPressed = true;
+    }
+    joystick.wasUp = input.up;
+  }
+
+  function bindJoystick() {
+    if (!els.joystick) return;
+
+    const down = (e) => {
+      e.preventDefault();
+      if (game.mode !== 'playing') return;
+      audio.ensure();
+      joystick.active = true;
+      joystick.pointerId = e.pointerId;
+      const rect = els.joystick.getBoundingClientRect();
+      joystick.centerX = rect.left + rect.width / 2;
+      joystick.centerY = rect.top + rect.height / 2;
+      joystick.radius = rect.width * 0.31;
+      els.joystick.classList.add('active');
+      try {
+        els.joystick.setPointerCapture(e.pointerId);
+      } catch (err) {
+        /* pointer capture is best effort */
+      }
+      updateJoystick(e.clientX, e.clientY);
+    };
+
+    const move = (e) => {
+      if (!joystick.active || e.pointerId !== joystick.pointerId) return;
+      e.preventDefault();
+      updateJoystick(e.clientX, e.clientY);
+    };
+
+    const up = (e) => {
+      if (!joystick.active || (e && e.pointerId !== joystick.pointerId)) return;
+      if (e) e.preventDefault();
+      joystick.active = false;
+      joystick.pointerId = null;
+      input.left = false;
+      input.right = false;
+      input.up = false;
+      input.down = false;
+      resetJoystickVisual();
+      try {
+        els.joystick.releasePointerCapture(e.pointerId);
+      } catch (err) {
+        /* pointer capture is best effort */
+      }
+    };
+
+    els.joystick.addEventListener('pointerdown', down);
+    els.joystick.addEventListener('pointermove', move);
+    els.joystick.addEventListener('pointerup', up);
+    els.joystick.addEventListener('pointercancel', up);
+    els.joystick.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   /* ------------------------------------------------------------
@@ -430,6 +551,7 @@
     world.clouds.length = 0;
     world.ladders.length = 0;
     world.stars.length = 0;
+    world.items.length = 0;
     world.particles.length = 0;
 
     player.x = W / 2;
@@ -444,6 +566,7 @@
     player.coyote = PHYS.coyote;
     player.jumpBuffer = 0;
     player.jumpCut = false;
+    player.ladderLock = 0;
     player.walkPhase = 0;
     player.climbPhase = 0;
     player.squash = 0;
@@ -459,6 +582,7 @@
     game.meters = 0;
     game.maxAltitude = 0;
     game.starsCollected = 0;
+    game.itemsCollected = 0;
     game.elapsed = 0;
     game.shake = 0;
     game.flash = 0;
@@ -469,10 +593,15 @@
     game.lastStars = -1;
     game.bridgeHintShown = false;
     game.hintFaded = false;
+    game.magnetTime = 0;
+    game.featherTime = 0;
 
     gen.seed = Math.random() * 1e9;
     gen.rows = 0;
     gen.rowY = 0;
+    gen.itemsSpawned = 0;
+    gen.lastRowClouds = [];
+    game.skyBestAltitude = game.bestAltitude;
 
     const baseW = clamp(W * 0.46, 230, 440);
     const base = {
@@ -486,6 +615,7 @@
       anchor: true,
     };
     world.clouds.push(base);
+    gen.lastRowClouds = [base];
     gen.lastAnchor = {
       cx: base.x + base.w / 2,
       left: base.x,
@@ -499,22 +629,165 @@
 
     ensureWorld();
     updateHud(true);
+    updatePowerupHud();
   }
 
-  function addLadderBetween(prev, cloud) {
+  function cloudAnchor(c) {
+    return {
+      cx: c.x + c.w / 2,
+      left: c.x,
+      right: c.x + c.w,
+      w: c.w,
+      y: c.y,
+    };
+  }
+
+  function addLadderBetween(prev, cloud, avoidDistance) {
     const ladL = Math.max(prev.left, cloud.x) + 16;
     const ladR = Math.min(prev.right, cloud.x + cloud.w) - 16;
     let ladderX;
     if (ladR > ladL) ladderX = rand(ladL, ladR);
     else ladderX = clamp((cloud.x + cloud.w / 2 + prev.cx) / 2, cloud.x + 14, cloud.x + cloud.w - 14);
 
+    const bottomY = prev.y != null ? prev.y : gen.rowY;
+    if (avoidDistance) {
+      for (const old of world.ladders) {
+        if (Math.abs(old.top - cloud.y) < 2.5 &&
+            Math.abs(old.bottom - bottomY) < 2.5 &&
+            Math.abs(old.x - ladderX) < avoidDistance) {
+          return null;
+        }
+      }
+    }
+
     world.ladders.push({
       x: ladderX,
       top: cloud.y,
-      bottom: prev.y != null ? prev.y : gen.rowY,
+      bottom: bottomY,
       w: 30,
       seed: Math.random() * 1000,
     });
+    return ladderX;
+  }
+
+  function addBranchLadders(prevClouds, newClouds, mainCloud) {
+    if (!prevClouds || prevClouds.length < 1) return;
+    let added = 0;
+    const maxAdd = W >= 1100 ? 2 : 1;
+
+    for (const cloud of newClouds) {
+      if (added >= maxAdd) break;
+      if (cloud === mainCloud) continue;
+
+      let best = null;
+      let bestOverlap = 0;
+      for (const prevCloud of prevClouds) {
+        const overlap = Math.min(prevCloud.x + prevCloud.w, cloud.x + cloud.w) -
+          Math.max(prevCloud.x, cloud.x);
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          best = prevCloud;
+        }
+      }
+      if (!best || bestOverlap < 58) continue;
+      if (Math.random() > 0.62) continue;
+
+      const prevAnchor = cloudAnchor(best);
+      if (addLadderBetween(prevAnchor, cloud, 42)) added += 1;
+    }
+  }
+
+  function addCompanionClouds(rowY, mainCloud, scale) {
+    let target = 0;
+    if (W >= 1900) target = 4;
+    else if (W >= 1400) target = 3;
+    else if (W >= 1000) target = 2;
+    else if (W >= 760) target = 2;
+    else if (W >= 540) target = 1;
+    if (W < 760 && Math.random() < 0.38) target = 0;
+    if (target === 0) return [];
+
+    const extras = [];
+    let leftEdge = mainCloud.x;
+    let rightEdge = mainCloud.x + mainCloud.w;
+    let side = Math.random() < 0.5 ? -1 : 1;
+
+    for (let n = 0; n < target; n++) {
+      let placed = false;
+      for (let attempt = 0; attempt < 2 && !placed; attempt++) {
+        let cw = clamp(rand(90, 132) * scale, 66, W * 0.24);
+        const gap = rand(48, 82);
+        let x;
+
+        if (side === 1) {
+          x = rightEdge + gap;
+          if (x + cw > W - 16) {
+            side = -1;
+            continue;
+          }
+          rightEdge = x + cw;
+        } else {
+          x = leftEdge - gap - cw;
+          if (x < 16) {
+            side = 1;
+            continue;
+          }
+          leftEdge = x;
+        }
+
+        extras.push({
+          x,
+          y: rowY + rand(-5, 5),
+          w: cw,
+          h: rand(34, 44),
+          seed: Math.random() * 1000,
+          tint: Math.random(),
+          base: false,
+          anchor: false,
+          companion: true,
+        });
+        placed = true;
+        side = -side;
+      }
+      if (!placed) break;
+    }
+
+    return extras;
+  }
+
+  function makeItem(type, x, y) {
+    return {
+      type,
+      x,
+      y,
+      phase: Math.random() * TAU,
+      spin: rand(-0.7, 0.7),
+      r: 15,
+      taken: false,
+    };
+  }
+
+  function maybeSpawnItem(mainCloud, extras) {
+    let type = null;
+    let host = mainCloud;
+    if (gen.itemsSpawned === 0) {
+      if (gen.rows >= 4) type = 'magnet';
+    } else if (gen.itemsSpawned === 1) {
+      if (gen.rows >= 8) type = 'feather';
+    } else if (Math.random() < 0.17) {
+      type = Math.random() < 0.55 ? 'magnet' : 'feather';
+      if (extras.length && Math.random() < 0.45) {
+        host = extras[randInt(0, extras.length - 1)];
+      }
+    }
+    if (!type) return;
+
+    world.items.push(makeItem(
+      type,
+      host.x + host.w * rand(0.34, 0.66),
+      host.y - rand(26, 36),
+    ));
+    gen.itemsSpawned += 1;
   }
 
   // A bridge row puts two clouds at almost the same height with a gap between
@@ -525,7 +798,7 @@
 
     let bW = clamp(rand(132, 190) * scale, 84, W * 0.44);
     let cW = clamp(rand(92, 134) * scale, 64, W * 0.36);
-    let jumpGap = rand(54, 64);
+    let jumpGap = rand(62, 74);
     let pairW = bW + cW + jumpGap;
 
     if (pairW > W - 52) {
@@ -598,7 +871,9 @@
       ? (bridgeCloud.x + bridgeCloud.w + landingCloud.x) / 2
       : (landingCloud.x + landingCloud.w + bridgeCloud.x) / 2;
     world.stars.push(makeStar(gapX, rowY - rand(23, 35)));
+    maybeSpawnItem(landingCloud, []);
 
+    gen.lastRowClouds = [bridgeCloud, landingCloud];
     gen.lastAnchor = {
       cx: landingCloud.x + landingCloud.w / 2,
       left: landingCloud.x,
@@ -614,7 +889,7 @@
     const diff = clamp(gen.rows / 58, 0, 1);
     const scale = clamp(W / 900, 0.62, 1.5);
     const prev = gen.lastAnchor;
-    const gap = rand(78, 104) + diff * 12;
+    const gap = rand(88, 112) + diff * 14;
     const rowY = gen.rowY - gap;
 
     if (gen.rows >= 3 && Math.random() < 0.34) {
@@ -624,11 +899,11 @@
       }
     }
 
-    let w = rand(142, 208) * scale;
-    w = Math.min(w, W * 0.54);
+    let w = rand(132, 190) * scale;
+    w = Math.min(w, W * 0.46);
     w = Math.max(w, 92);
 
-    const need = Math.min(84 * scale, prev.w * 0.7, w * 0.7);
+    const need = Math.min(78 * scale, prev.w * 0.68, w * 0.68);
     const low = Math.max(prev.left + need - w / 2, 16 + w / 2);
     const high = Math.min(prev.right - need + w / 2, W - 16 - w / 2);
 
@@ -677,45 +952,25 @@
       ));
     }
 
-    // Optional side cloud to widen the route and add risk.
-    const sideChance = gen.rows < 2 ? 0 : 0.55 + diff * 0.12;
-    if (Math.random() < sideChance) {
-      let sideW = rand(92, 148) * scale;
-      sideW = Math.min(sideW, W * 0.35);
-      const sideGap = rand(28, 66) * scale;
-      const sideY = rowY + rand(-21, 21);
-      const preferLeft = Math.random() < 0.5;
-      let sideX = preferLeft
-        ? cloud.x - sideGap - sideW
-        : cloud.x + w + sideGap;
-
-      if (sideX < 12 || sideX + sideW > W - 12) {
-        sideX = preferLeft
-          ? cloud.x + w + sideGap
-          : cloud.x - sideGap - sideW;
-      }
-
-      if (sideX >= 12 && sideX + sideW <= W - 12) {
-        const side = {
-          x: sideX,
-          y: sideY,
-          w: sideW,
-          h: rand(36, 45),
-          seed: Math.random() * 1000,
-          tint: Math.random(),
-          base: false,
-          anchor: false,
-        };
-        world.clouds.push(side);
-        if (Math.random() < 0.52) {
-          world.stars.push(makeStar(
-            sideX + sideW * rand(0.32, 0.68),
-            sideY - rand(26, 38),
-          ));
-        }
+    // Landscape rows get extra clouds at the same elevation, which creates
+    // several optional routes instead of one narrow column.
+    const extras = addCompanionClouds(rowY, cloud, scale);
+    for (const extra of extras) {
+      world.clouds.push(extra);
+      if (Math.random() < 0.55) {
+        world.stars.push(makeStar(
+          extra.x + extra.w * rand(0.32, 0.68),
+          extra.y - rand(26, 38),
+        ));
       }
     }
 
+    // Besides the guaranteed main rope, connect a couple of the side clouds
+    // to the row below. At least the anchor rope always remains climbable.
+    addBranchLadders(gen.lastRowClouds, [cloud, ...extras], cloud);
+    maybeSpawnItem(cloud, extras);
+
+    gen.lastRowClouds = [cloud, ...extras];
     gen.lastAnchor = {
       cx: cloud.x + cloud.w / 2,
       left: cloud.x,
@@ -752,6 +1007,7 @@
     world.clouds = world.clouds.filter((c) => c.y - game.cameraY < H + 280);
     world.ladders = world.ladders.filter((l) => l.bottom - game.cameraY < H + 360);
     world.stars = world.stars.filter((s) => !s.taken && s.y - game.cameraY < H + 240);
+    world.items = world.items.filter((i) => !i.taken && i.y - game.cameraY < H + 240);
     if (player.ground && !world.clouds.includes(player.ground)) {
       player.ground = null;
     }
@@ -852,7 +1108,26 @@
     }
   }
 
+  function loadBestAltitude() {
+    try {
+      const v = parseFloat(localStorage.getItem('cloudladder.bestAltitude.v1') || '0');
+      return Number.isFinite(v) ? Math.max(0, v) : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveBestAltitude(v) {
+    try {
+      localStorage.setItem('cloudladder.bestAltitude.v1', String(Math.round(v)));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   game.best = loadBest();
+  game.bestAltitude = loadBestAltitude();
+  game.skyBestAltitude = game.bestAltitude;
 
   function refreshBestLabels() {
     els.startBest.textContent = formatScore(game.best);
@@ -933,6 +1208,11 @@
       els.recordTag.classList.add('hidden');
     }
 
+    if (game.maxAltitude > game.bestAltitude) {
+      game.bestAltitude = game.maxAltitude;
+      saveBestAltitude(game.bestAltitude);
+    }
+
     els.finalScore.textContent = formatScore(game.score);
     els.finalAlt.textContent = formatScore(Math.floor(game.maxAltitude / 8)) + ' m';
     els.finalStars.textContent = String(game.starsCollected);
@@ -989,6 +1269,7 @@
      player
      ------------------------------------------------------------ */
   function findLadder(canUp, canDown) {
+    if (player.ladderLock > 0) return null;
     let best = null;
     let bestD = Infinity;
     for (const l of world.ladders) {
@@ -1021,6 +1302,7 @@
     player.ground = null;
     player.jumpBuffer = 0;
     player.jumpCut = false;
+    player.ladderLock = 0;
     player.x = ladder.x;
     player.y = clamp(player.y, ladder.top, ladder.bottom);
     player.climbPhase = 0;
@@ -1037,8 +1319,23 @@
     player.vy = 0;
     player.grounded = true;
     player.coyote = PHYS.coyote;
+    player.ladderLock = 0.24;
     player.squash = 0.12;
     dust(player.x, player.y, 4, 46, 'rgba(255,255,255,0.6)');
+  }
+
+  function dropFromLadder(side) {
+    player.climbing = false;
+    player.ladder = null;
+    player.vx = side * 138;
+    player.vy = 0;
+    player.grounded = false;
+    player.ground = null;
+    player.ladderLock = 0.34;
+    player.jumpCut = true;
+    player.stretch = 0.08;
+    dust(player.x, player.y, 3, 36, 'rgba(255,255,255,0.55)');
+    ring(player.x, player.y - 18, 'rgba(255,255,255,0.34)');
   }
 
   function jumpOffLadder() {
@@ -1051,6 +1348,7 @@
     player.y -= 2;
     player.grounded = false;
     player.jumpCut = false;
+    player.ladderLock = 0.34;
     player.stretch = 0.22;
     audio.jump();
     ring(player.x, player.y - 18, 'rgba(255,255,255,0.55)');
@@ -1067,7 +1365,7 @@
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     if (dir !== 0) {
       player.facing = dir;
-      if (Math.abs(player.vx) < 155) player.vx = dir * 155;
+      if (Math.abs(player.vx) < 175) player.vx = dir * 175;
     }
     audio.jump();
     dust(player.x, player.y, 5, 70, 'rgba(255,255,255,0.75)');
@@ -1077,6 +1375,7 @@
   function updatePlayer(dt) {
     player.coyote = Math.max(0, player.coyote - dt);
     player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+    player.ladderLock = Math.max(0, player.ladderLock - dt);
     player.squash = moveToward(player.squash, 0, dt * 2.8);
     player.stretch = moveToward(player.stretch, 0, dt * 2.8);
 
@@ -1093,9 +1392,20 @@
           player.climbing = false;
         } else {
           const dir = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+          const hdir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
           player.vy = dir * PHYS.climbSpeed;
           player.y += player.vy * dt;
-          player.x = lerp(player.x, ladder.x, Math.min(1, dt * 16));
+
+          if (hdir !== 0) {
+            player.x += hdir * 96 * dt;
+            player.facing = hdir;
+            if (Math.abs(player.x - ladder.x) > ladder.w * 0.5 + 8) {
+              dropFromLadder(hdir);
+              return;
+            }
+          } else {
+            player.x = lerp(player.x, ladder.x, Math.min(1, dt * 16));
+          }
 
           if (dir !== 0) {
             player.climbPhase += dt * 9.5;
@@ -1158,6 +1468,12 @@
     if (wasGrounded) player.coyote = PHYS.coyote;
     player.grounded = false;
     player.vy = Math.min(player.vy + PHYS.gravity * dt, PHYS.maxFall);
+
+    // The feather suspends falling. Climbing is handled earlier, so going
+    // down a ladder still works normally while it is active.
+    if (game.featherTime > 0 && !wasGrounded && player.vy > 0) {
+      player.vy = 0;
+    }
 
     const prevFeet = player.y;
     player.y += player.vy * dt;
@@ -1257,6 +1573,103 @@
     }
   }
 
+  function collectItems() {
+    const cx = player.x;
+    const cy = player.y - 21;
+    for (const item of world.items) {
+      if (item.taken) continue;
+      const dx = item.x - cx;
+      const dy = item.y - cy;
+      if (dx * dx + dy * dy > ITEM.pickupRadius * ITEM.pickupRadius) continue;
+
+      item.taken = true;
+      game.itemsCollected += 1;
+      game.flash = Math.max(game.flash, 0.2);
+
+      if (item.type === 'magnet') {
+        game.magnetTime = Math.max(game.magnetTime, ITEM.magnetDuration);
+        audio.magnet();
+        sparkle(item.x, item.y, 18, '#86ecff');
+        spawnParticle({
+          x: item.x, y: item.y - 10, vy: -42, life: 1.05, maxLife: 1.05,
+          size: 12, color: '#9df2ff', kind: 'text', text: '磁铁!', drag: 0.98,
+        });
+        showToast('磁铁 · 星光会被吸过来', 1600);
+      } else {
+        game.featherTime = Math.max(game.featherTime, ITEM.featherDuration);
+        audio.feather();
+        sparkle(item.x, item.y, 18, '#fff1c2');
+        spawnParticle({
+          x: item.x, y: item.y - 10, vy: -42, life: 1.05, maxLife: 1.05,
+          size: 12, color: '#fff2c8', kind: 'text', text: '羽毛!', drag: 0.98,
+        });
+        showToast('羽毛 · 踩空不会下落', 1600);
+      }
+    }
+  }
+
+  function updatePowerups(dt) {
+    if (game.magnetTime > 0) {
+      game.magnetTime = Math.max(0, game.magnetTime - dt);
+      const px = player.x;
+      const py = player.y - 21;
+      for (const s of world.stars) {
+        if (s.taken) continue;
+        const dx = px - s.x;
+        const dy = py - s.y;
+        const d = Math.hypot(dx, dy);
+        if (d > ITEM.magnetRange || d < 2) continue;
+        const pull = ITEM.magnetPull * (0.45 + 0.55 * (1 - d / ITEM.magnetRange));
+        s.x += (dx / d) * pull * dt;
+        s.y += (dy / d) * pull * dt;
+        if (Math.random() < 0.045) {
+          spawnParticle({
+            x: s.x, y: s.y, vx: dx * 0.2, vy: dy * 0.2, life: 0.35,
+            maxLife: 0.35, size: rand(1, 2.4), color: 'rgba(130,232,255,0.8)', kind: 'dot',
+          });
+        }
+      }
+    }
+
+    if (game.featherTime > 0) {
+      game.featherTime = Math.max(0, game.featherTime - dt);
+      if (!player.grounded && !player.climbing && Math.random() < 0.16) {
+        spawnParticle({
+          x: player.x + rand(-12, 12),
+          y: player.y - rand(8, 34),
+          vx: rand(-8, 8),
+          vy: rand(6, 18),
+          life: rand(0.4, 0.8),
+          maxLife: 0.8,
+          size: rand(1, 2.4),
+          color: 'rgba(255,246,214,0.75)',
+          kind: 'dot',
+        });
+      }
+    }
+
+    updatePowerupHud();
+  }
+
+  function updatePowerupHud() {
+    const m = game.magnetTime;
+    const f = game.featherTime;
+    if (m > 0) {
+      els.powerMagnet.classList.remove('off');
+      els.magnetTime.textContent = Math.ceil(m) + 's';
+      els.magnetBar.style.width = ((m / ITEM.magnetDuration) * 100).toFixed(1) + '%';
+    } else {
+      els.powerMagnet.classList.add('off');
+    }
+    if (f > 0) {
+      els.powerFeather.classList.remove('off');
+      els.featherTime.textContent = Math.ceil(f) + 's';
+      els.featherBar.style.width = ((f / ITEM.featherDuration) * 100).toFixed(1) + '%';
+    } else {
+      els.powerFeather.classList.add('off');
+    }
+  }
+
   /* ------------------------------------------------------------
      update
      ------------------------------------------------------------ */
@@ -1302,7 +1715,7 @@
     game.cameraY -= scrollSpeed() * dt;
 
     const screenY = player.y - game.cameraY;
-    const followLine = H * 0.2;
+    const followLine = H * 0.28;
     if (screenY < followLine) {
       const target = player.y - followLine;
       game.cameraY = lerp(game.cameraY, target, Math.min(1, dt * 6.5));
@@ -1330,6 +1743,8 @@
       updatePlayer(dt);
       input.jumpPressed = false;
       maybeShowBridgeHint();
+      collectItems();
+      updatePowerups(dt);
       collectStars();
       updateScarf(dt);
       updateCamera(dt);
@@ -1464,30 +1879,98 @@
   }
 
   const SKY_KEYS = [
-    { at: 0, top: [31, 29, 78], mid: [124, 83, 133], low: [255, 169, 133] },
-    { at: 2400, top: [20, 28, 68], mid: [88, 69, 131], low: [236, 138, 128] },
-    { at: 5200, top: [10, 17, 44], mid: [47, 54, 103], low: [119, 111, 158] },
-    { at: 9000, top: [5, 8, 25], mid: [20, 33, 72], low: [55, 79, 121] },
-    { at: 15000, top: [2, 4, 14], mid: [8, 17, 45], low: [27, 44, 82] },
+    { at: 0, top: [6, 19, 52], mid: [22, 72, 130], low: [104, 174, 211] },
+    { at: 0.5, top: [14, 58, 78], mid: [76, 136, 127], low: [224, 207, 150] },
+    { at: 1, top: [128, 88, 24], mid: [231, 169, 56], low: [255, 239, 170] },
   ];
 
+  // Height 0 -> blue; height = historical best -> exactly halfway through the
+  // palette; height approaching infinity -> yellow. The h/(h+best) curve is
+  // scale-free and always passes through 0.5 at h = best.
+  function heightProgress() {
+    const ref = game.skyBestAltitude > 1 ? game.skyBestAltitude : 1600;
+    const h = Math.max(0, game.maxAltitude);
+    return h / (h + ref);
+  }
+
+  function dayInfo() {
+    const cycle = 100; // seconds per full day/night loop
+    const daylight = clamp(0.5 + 0.5 * Math.cos((game.elapsed / cycle) * TAU), 0, 1);
+    const darkness = clamp(1 - daylight, 0, 1);
+    return { daylight, darkness };
+  }
+
   function skyPalette() {
-    const alt = game.maxAltitude;
+    const t = clamp(heightProgress(), 0, 1);
     let a = SKY_KEYS[0];
     let b = SKY_KEYS[SKY_KEYS.length - 1];
     for (let i = 0; i < SKY_KEYS.length - 1; i++) {
-      if (alt >= SKY_KEYS[i].at && alt <= SKY_KEYS[i + 1].at) {
+      if (t >= SKY_KEYS[i].at && t <= SKY_KEYS[i + 1].at) {
         a = SKY_KEYS[i];
         b = SKY_KEYS[i + 1];
         break;
       }
     }
-    const t = clamp((alt - a.at) / Math.max(1, b.at - a.at), 0, 1);
+    const local = clamp((t - a.at) / Math.max(0.0001, b.at - a.at), 0, 1);
+    const day = dayInfo();
+    const nightBlend = day.darkness * 0.9;
     return {
-      top: mixColor(a.top, b.top, t),
-      mid: mixColor(a.mid, b.mid, t),
-      low: mixColor(a.low, b.low, t),
+      top: mixColor(mixColor(a.top, b.top, local), [2, 4, 12], nightBlend),
+      mid: mixColor(mixColor(a.mid, b.mid, local), [4, 8, 22], nightBlend),
+      low: mixColor(mixColor(a.low, b.low, local), [14, 22, 44], nightBlend),
+      daylight: day.daylight,
+      darkness: day.darkness,
+      progress: t,
     };
+  }
+
+  function drawCelestial(daylight, darkness) {
+    const sunAlpha = smoothstep(0.28, 0.62, daylight);
+    const moonAlpha = smoothstep(0.58, 0.9, darkness);
+
+    if (sunAlpha > 0.02) {
+      const x = W * 0.79;
+      const y = H * 0.15 + (1 - daylight) * H * 0.18;
+      const r = 22 + (1 - daylight) * 9;
+      const halo = ctx.createRadialGradient(x, y, 1, x, y, r * 4.2);
+      halo.addColorStop(0, 'rgba(255,243,193,' + (0.36 * sunAlpha).toFixed(3) + ')');
+      halo.addColorStop(0.35, 'rgba(255,205,120,' + (0.15 * sunAlpha).toFixed(3) + ')');
+      halo.addColorStop(1, 'rgba(255,190,100,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 4.2, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255,247,205,' + (0.72 * sunAlpha).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+    }
+
+    if (moonAlpha > 0.02) {
+      const x = W * 0.76;
+      const y = H * 0.17 + (1 - darkness) * H * 0.05;
+      const alpha = moonAlpha * 0.85;
+      const halo = ctx.createRadialGradient(x, y, 1, x, y, 70);
+      halo.addColorStop(0, 'rgba(206,224,255,' + (0.2 * alpha).toFixed(3) + ')');
+      halo.addColorStop(1, 'rgba(170,195,255,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, 70, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(232,240,255,' + (0.9 * alpha).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, 20, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(150,170,205,' + (0.25 * alpha).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x - 5, y - 4, 4.5, 0, TAU);
+      ctx.arc(x + 7, y + 5, 3.2, 0, TAU);
+      ctx.arc(x + 1, y - 9, 2.4, 0, TAU);
+      ctx.fill();
+    }
   }
 
   function drawSky() {
@@ -1499,26 +1982,32 @@
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    const warm = clamp(1 - game.maxAltitude / 5200, 0, 1);
-
-    if (warm > 0.01) {
+    const glow = (0.06 + 0.22 * p.progress) * Math.pow(p.daylight, 1.4);
+    if (glow > 0.005) {
+      const glowColor = mixColor([126, 178, 220], [255, 194, 91], p.progress);
       const hg = ctx.createRadialGradient(
         W * 0.5, H * 1.12, 0,
         W * 0.5, H * 1.12, Math.max(W, H) * 0.72
       );
-      hg.addColorStop(0, 'rgba(255,190,137,' + (0.31 * warm).toFixed(3) + ')');
-      hg.addColorStop(0.42, 'rgba(255,150,125,' + (0.13 * warm).toFixed(3) + ')');
-      hg.addColorStop(1, 'rgba(255,120,110,0)');
+      hg.addColorStop(0, rgb(glowColor, Math.min(0.3, glow)));
+      hg.addColorStop(0.42, rgb(glowColor, Math.min(0.14, glow * 0.45)));
+      hg.addColorStop(1, rgb(glowColor, 0));
       ctx.fillStyle = hg;
       ctx.fillRect(0, 0, W, H);
     }
 
-    drawSkyStars(warm);
-    drawNebula();
+    drawCelestial(p.daylight, p.darkness);
+    drawSkyStars(p.darkness);
+    drawNebula(p.darkness);
+
+    if (p.darkness > 0.01) {
+      ctx.fillStyle = 'rgba(1,2,8,' + (p.darkness * 0.1).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
   }
 
-  function drawSkyStars(warm) {
-    const rise = smoothstep(1300, 7000, game.maxAltitude);
+  function drawSkyStars(darkness) {
+    const rise = smoothstep(0.22, 0.82, darkness);
     if (rise < 0.02) return;
     const time = game.time;
     ctx.save();
@@ -1527,7 +2016,7 @@
       const x = s.x * W;
       if (x < -4 || x > W + 4) continue;
       const tw = 0.55 + 0.45 * Math.sin(time * s.speed + s.phase);
-      const alpha = rise * (0.28 + tw * 0.58) * (1 - warm * 0.4);
+      const alpha = rise * (0.28 + tw * 0.58);
       if (alpha <= 0.01) continue;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = s.warm ? '#ffe2bf' : '#e7eeff';
@@ -1544,8 +2033,8 @@
     ctx.restore();
   }
 
-  function drawNebula() {
-    const a = smoothstep(1800, 7500, game.maxAltitude);
+  function drawNebula(darkness) {
+    const a = smoothstep(0.3, 0.86, darkness);
     if (a < 0.01) return;
     const t = game.time;
     ctx.save();
@@ -1635,9 +2124,10 @@
   }
 
   function drawBackgroundClouds() {
-    drawBgLayer(0.1, 360, 1.02, 0.035, [255, 228, 240]);
-    drawBgLayer(0.22, 300, 0.88, 0.048, [223, 216, 255]);
-    drawBgLayer(0.4, 260, 0.8, 0.036, [200, 217, 255]);
+    const dim = 0.3 + 0.7 * Math.pow(dayInfo().daylight, 0.7);
+    drawBgLayer(0.1, 360, 1.02, 0.035 * dim, [255, 228, 240]);
+    drawBgLayer(0.22, 300, 0.88, 0.048 * dim, [223, 216, 255]);
+    drawBgLayer(0.4, 260, 0.8, 0.036 * dim, [200, 217, 255]);
   }
 
   function drawBgLayer(parallax, tileH, scale, alpha, color) {
@@ -1702,6 +2192,8 @@
     drawLadders();
     drawClouds();
     drawStars();
+    drawItems();
+    drawPowerupAuras();
     drawScarf();
     drawPlayer();
     drawParticles();
@@ -1712,7 +2204,7 @@
   }
 
   function drawClouds() {
-    const night = smoothstep(2600, 8500, game.maxAltitude);
+    const night = dayInfo().darkness;
     for (const c of world.clouds) {
       const sy = c.y - game.cameraY;
       if (sy > H + 90 || sy < -140) continue;
@@ -1727,9 +2219,9 @@
     const cx = x + w / 2;
     const warm = c.tint > 0.62;
 
-    const top = mixColor(warm ? [255, 249, 247] : [255, 250, 255], [224, 236, 255], night * 0.72);
-    const mid = mixColor(warm ? [250, 227, 230] : [238, 233, 255], [194, 212, 246], night * 0.76);
-    const low = mixColor(warm ? [221, 199, 225] : [206, 205, 238], [151, 176, 222], night * 0.82);
+    const top = mixColor(warm ? [255, 249, 247] : [255, 250, 255], [56, 76, 112], night * 0.86);
+    const mid = mixColor(warm ? [250, 227, 230] : [238, 233, 255], [40, 58, 92], night * 0.88);
+    const low = mixColor(warm ? [221, 199, 225] : [206, 205, 238], [25, 38, 68], night * 0.9);
 
     // soft shadow cast into the sky
     ctx.save();
@@ -1774,20 +2266,20 @@
     // lit top edge
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.15 * (1 - night * 0.6)).toFixed(3) + ')';
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(x + 11, sy + 1);
     ctx.lineTo(x + w - 11, sy + 1);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.86)';
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 + 0.36 * (1 - night)).toFixed(3) + ')';
     ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.restore();
 
     // a soft sheen along the crown
     ctx.save();
-    ctx.globalAlpha = 0.22;
+    ctx.globalAlpha = 0.22 * (1 - night * 0.6);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.ellipse(cx, sy + h * 0.32, w * 0.34, h * 0.12, 0, 0, TAU);
@@ -1800,7 +2292,7 @@
       const gx = x + w * (0.22 + hash(c.seed * 2.1) * 0.56);
       const gy = sy + h * (0.22 + hash(c.seed * 4.7) * 0.2);
       ctx.save();
-      ctx.globalAlpha = 0.36 * tw;
+      ctx.globalAlpha = 0.36 * tw * (1 - night * 0.8);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1933,6 +2425,144 @@
       ctx.moveTo(s.x, sy - s.r * 1.7);
       ctx.lineTo(s.x, sy + s.r * 1.7);
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------
+     items + power-up effects
+     ------------------------------------------------------------ */
+  function drawItems() {
+    for (const item of world.items) {
+      if (item.taken) continue;
+      const bob = Math.sin(game.time * 2.1 + item.phase) * 3.5;
+      const sy = item.y - game.cameraY + bob;
+      if (sy < -70 || sy > H + 70) continue;
+
+      ctx.save();
+      const isMagnet = item.type === 'magnet';
+      const halo = ctx.createRadialGradient(item.x, sy, 1, item.x, sy, 38);
+      if (isMagnet) {
+        halo.addColorStop(0, 'rgba(123,232,255,0.3)');
+        halo.addColorStop(0.45, 'rgba(255,126,112,0.12)');
+        halo.addColorStop(1, 'rgba(123,232,255,0)');
+      } else {
+        halo.addColorStop(0, 'rgba(255,240,190,0.34)');
+        halo.addColorStop(0.5, 'rgba(196,231,255,0.12)');
+        halo.addColorStop(1, 'rgba(255,240,190,0)');
+      }
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(item.x, sy, 38, 0, TAU);
+      ctx.fill();
+
+      ctx.translate(item.x, sy);
+      ctx.rotate(Math.sin(game.time * 1.6 + item.phase) * 0.12);
+      const pulse = 1 + Math.sin(game.time * 2.6 + item.phase) * 0.05;
+      ctx.scale(pulse * 1.2, pulse * 1.2);
+
+      if (isMagnet) {
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#ff7d69';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8.5, 0, Math.PI);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffe1c9';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.moveTo(-8.5, 0);
+        ctx.lineTo(-8.5, -10);
+        ctx.moveTo(8.5, 0);
+        ctx.lineTo(8.5, -10);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11.5, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+      } else {
+        const fg = ctx.createLinearGradient(0, -13, 0, 13);
+        fg.addColorStop(0, '#fffdf0');
+        fg.addColorStop(0.55, '#ffe8b0');
+        fg.addColorStop(1, '#bdeaff');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.moveTo(0, -13);
+        ctx.quadraticCurveTo(11, -4, 5, 9);
+        ctx.quadraticCurveTo(0, 14, -5, 9);
+        ctx.quadraticCurveTo(-11, -4, 0, -13);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(0, 10);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(173,211,235,0.5)';
+        ctx.lineWidth = 0.8;
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(0, i * 4);
+          ctx.lineTo(5, i * 4 - 3);
+          ctx.moveTo(0, i * 4);
+          ctx.lineTo(-5, i * 4 - 3);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawPowerupAuras() {
+    if (game.magnetTime <= 0 && game.featherTime <= 0) return;
+    const sx = player.x;
+    const sy = player.y - game.cameraY;
+
+    if (game.featherTime > 0) {
+      const wing = 0.55 + 0.12 * Math.sin(game.time * 7);
+      ctx.save();
+      ctx.translate(sx, sy - 24);
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = '#fff1bf';
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 1;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        ctx.rotate(-0.2);
+        ctx.beginPath();
+        ctx.moveTo(3, -2);
+        ctx.quadraticCurveTo(24, -16 * wing, 29, 1);
+        ctx.quadraticCurveTo(20, 10, 4, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    if (game.magnetTime > 0) {
+      ctx.save();
+      ctx.translate(sx, sy - 21);
+      ctx.rotate(game.time * 0.9);
+      ctx.strokeStyle = 'rgba(123,232,255,0.34)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(123,232,255,0.5)';
+      for (let i = 0; i < 3; i++) {
+        const a = game.time * 1.2 + i * (TAU / 3);
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 46, Math.sin(a) * 46, 1.8, 0, TAU);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -2268,8 +2898,15 @@
         score: game.score,
         meters: game.meters,
         stars: game.starsCollected,
+        itemsCollected: game.itemsCollected,
         cameraY: game.cameraY,
         elapsed: game.elapsed,
+        bestAltitude: game.bestAltitude,
+        heightProgress: heightProgress(),
+        daylight: dayInfo().daylight,
+        darkness: dayInfo().darkness,
+        magnet: game.magnetTime,
+        feather: game.featherTime,
         player: {
           x: player.x,
           y: player.y,
@@ -2277,6 +2914,7 @@
           vy: player.vy,
           grounded: player.grounded,
           climbing: player.climbing,
+          ladderLock: player.ladderLock,
           ladder: player.ladder
             ? { x: player.ladder.x, top: player.ladder.top, bottom: player.ladder.bottom }
             : null,
@@ -2288,8 +2926,18 @@
           w: c.w,
           anchor: !!c.anchor,
           bridge: !!c.bridge,
+          companion: !!c.companion,
         })),
         stars: world.stars.filter((s) => !s.taken).map((s) => ({ x: s.x, y: s.y })),
+        items: world.items.filter((i) => !i.taken).map((i) => ({ type: i.type, x: i.x, y: i.y })),
+        input: {
+          left: input.left,
+          right: input.right,
+          up: input.up,
+          down: input.down,
+          joyX: input.joyX,
+          joyY: input.joyY,
+        },
       };
     },
     start: startGame,

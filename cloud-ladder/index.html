@@ -13,10 +13,26 @@
     <canvas id="game" aria-label="云梯之上游戏画面"></canvas>
 
     <header id="hud" aria-live="polite">
-      <div class="score-block">
-        <div class="score-label">SCORE</div>
-        <div class="score-value" id="scoreValue">0</div>
-        <div class="score-sub" id="scoreSub">海拔 0 m　·　★ 0</div>
+      <div class="hud-left">
+        <div class="score-block">
+          <div class="score-label">SCORE</div>
+          <div class="score-value" id="scoreValue">0</div>
+          <div class="score-sub" id="scoreSub">海拔 0 m　·　★ 0</div>
+        </div>
+        <div id="powerups" class="powerups" aria-live="polite">
+          <div class="powerup magnet off" id="powerMagnet">
+            <span class="pw-icon">磁</span>
+            <span class="pw-name">磁铁</span>
+            <span class="pw-time" id="magnetTime">0s</span>
+            <span class="pw-track"><i id="magnetBar"></i></span>
+          </div>
+          <div class="powerup feather off" id="powerFeather">
+            <span class="pw-icon">羽</span>
+            <span class="pw-name">羽毛</span>
+            <span class="pw-time" id="featherTime">0s</span>
+            <span class="pw-track"><i id="featherBar"></i></span>
+          </div>
+        </div>
       </div>
       <div class="hud-actions">
         <button id="muteBtn" class="icon-btn" type="button" aria-label="静音">
@@ -66,7 +82,7 @@
           </div>
           <div class="rule">
             <div class="rule-icon">✦</div>
-            <div><b>收集星光加分</b><span>越往上，下沉得越快</span></div>
+            <div><b>收集星光与道具</b><span>磁铁吸星 · 羽毛踩空悬停</span></div>
           </div>
         </div>
 
@@ -77,7 +93,7 @@
 
         <div class="panel-foot">
           <span class="key-hint-desktop">方向键 / WASD 移动 · 空格跳跃 · P 暂停</span>
-          <span class="key-hint-touch">左侧方向键移动 · ↑ 攀爬 · 右下跳跃</span>
+          <span class="key-hint-touch">左侧摇杆移动 / 攀爬 · 右下跳跃</span>
           <span class="best-chip">最佳 <b id="startBest">0</b></span>
         </div>
       </div>
@@ -112,12 +128,13 @@
       </div>
     </section>
 
-    <div id="touch" class="touch" aria-hidden="true">
-      <div class="dpad">
-        <button class="ctrl up" data-btn="up" type="button" aria-label="向上 / 爬梯">▲</button>
-        <button class="ctrl left" data-btn="left" type="button" aria-label="向左">◀</button>
-        <button class="ctrl down" data-btn="down" type="button" aria-label="向下 / 下梯">▼</button>
-        <button class="ctrl right" data-btn="right" type="button" aria-label="向右">▶</button>
+    <div id="touch" class="touch">
+      <div class="joystick-wrap">
+        <div class="joystick" id="joystick" role="group" aria-label="移动与攀爬摇杆">
+          <div class="joystick-ring"></div>
+          <div class="joystick-knob" id="joystickKnob"></div>
+        </div>
+        <div class="joystick-caption">移动 / 攀爬</div>
       </div>
       <button class="ctrl jump" data-btn="jump" type="button" aria-label="跳跃">跳</button>
     </div>
