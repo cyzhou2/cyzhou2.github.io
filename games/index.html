@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0a0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)">
+<title>游戏中心 · cyzhou2</title>
+<meta name="description" content="cyzhou2 的浏览器游戏合集：七个打开就能玩的游戏，无需安装，手机与电脑都适配。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="游戏中心 · cyzhou2">
+<meta property="og:description" content="七个打开就能玩的浏览器游戏，无需安装。">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<script>
+/* 先落 data-theme，避免刷新时闪配色 */
+(function () {
+  var m = null;
+  try { m = localStorage.getItem("portal.theme"); } catch (e) {}
+  var light = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+  document.documentElement.setAttribute("data-theme",
+    m === "dark" ? "dark" : m === "light" ? "light" : light ? "light" : "dark");
+})();
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/" aria-label="cyzhou2 首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M16.2 8.1a5.5 5.5 0 1 0 0 7.8" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+          <circle cx="18.6" cy="15.9" r="1.35" fill="currentColor"/>
+        </svg>
+      </span>
+      <span>cyzhou2</span>
+    </a>
+    <nav class="nav" aria-label="主导航">
+      <a href="/">首页</a>
+      <a href="/games/" aria-current="page">游戏中心</a>
+      <a href="https://github.com/cyzhou2" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="切换配色">
+      <span class="dot" aria-hidden="true"></span><span id="themeLabel">自动</span>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+  <div class="page-head">
+    <p class="eyebrow">Index · Games</p>
+    <h1>游戏中心<span class="en">Game Center</span></h1>
+    <p class="lede">七个可以直接开玩的浏览器游戏 · 无需安装 · 手机与电脑都适配</p>
+  </div>
+
+  <div class="games">
+    <a class="card" href="/school-horror2/">
+      <div class="thumb"><img src="/school-horror2-cover.jpg" alt="封校第七十三天 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>封校第七十三天<span class="roman">Live in the Dark</span></h2>
+        <p>为流量闯进封校的中学：找证据、躲鬼、别让直播间的人数把你害死。已完结的正式版</p>
+        <span class="pill">正式版 v1.0 · 恐怖 · 五结局 · 支持手机</span>
+      </div>
+    </a>
+
+    <a class="card" href="/bkb/">
+      <div class="thumb"><img src="/go-carrom/bkb-cover.jpg" alt="崩K崩 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>崩K崩<span class="roman">běng-k-běng</span></h2>
+        <p>回合制对战：出招、反弹、封印、自爆</p>
+        <span class="pill">单人 vs AI · 支持手机</span>
+      </div>
+    </a>
+
+    <a class="card" href="/go-carrom/">
+      <div class="thumb"><img src="/go-carrom/preview.png" alt="弹棋 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>弹棋<span class="roman">Go Carrom</span></h2>
+        <p>围棋盘上的冰壶弹射：自旋、摩擦、随机聚类摆盘</p>
+        <span class="pill">单人 vs AI / 双人 · 关卡编辑器</span>
+      </div>
+    </a>
+
+    <a class="card" href="/go-carrom/default/">
+      <div class="thumb"><img src="/go-carrom/preview.png" alt="弹棋无障碍版 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>弹棋 · 无障碍版<span class="roman">Zero Setup</span></h2>
+        <p>去掉所有设置项，按设备自动配好，打开就玩</p>
+        <span class="pill">电脑 19 路 3v3 · 手机 11 路 2v2</span>
+      </div>
+    </a>
+
+    <a class="card" href="/chesstd/">
+      <div class="thumb"><img src="/chesstd/cover.png" alt="植物大战僵尸国际象棋版 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>植物大战僵尸国际象棋版<span class="roman">ChessTD</span></h2>
+        <p>国际象棋当植物打僵尸：8×8 棋盘、20 关 PVE、升级与商店</p>
+        <span class="pill">单人 PVE · 20 关 · 支持手机</span>
+      </div>
+    </a>
+
+    <a class="card" href="/fenghuo/">
+      <div class="thumb"><img src="/fenghuo/preview/cover.png" alt="烽火戏诸侯 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>烽火戏诸侯<span class="roman">Fēnghuǒ</span></h2>
+        <p>暗夜里传一捧火：左右对准烽火台，别让它熄灭</p>
+        <span class="pill">传烽 / 无尽 · 支持手机</span>
+      </div>
+    </a>
+
+    <a class="card" href="/cloud-ladder/">
+      <div class="thumb"><img src="/cloud-ladder/cover.jpg" alt="云梯之上 界面预览" loading="lazy" decoding="async"></div>
+      <div class="meta">
+        <h2>云梯之上<span class="roman">Cloud Ladder</span></h2>
+        <p>云海不断下沉：踩云、爬梯、跃过断口，向无尽高空攀爬</p>
+        <span class="pill">无尽攀爬 · 键盘 / 触屏 · 支持手机</span>
+      </div>
+    </a>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>© 2026 cyzhou2</span>
+    <span><a href="https://github.com/cyzhou2" target="_blank" rel="noopener">GitHub</a> · <a href="/">返回首页</a></span>
+  </div>
+</footer>
+
+<script src="/assets/theme.js"></script>
+</body>
+</html>
