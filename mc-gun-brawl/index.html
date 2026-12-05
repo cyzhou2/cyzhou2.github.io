@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b110b">
+<title>MC钢枪大乱斗 · 横版像素枪战</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%236ac94b'/%3E%3Cpath fill='%2314210f' d='M3 4h3v3H3zm7 0h3v3h-3zM5 9h6v2H5zM4 11h2v3H4zm6 0h2v3h-2z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main id="gameShell">
+    <canvas id="game" width="960" height="540" aria-label="MC钢枪大乱斗游戏画面"></canvas>
+    <div id="fatal" role="alert"></div>
+
+    <div id="touch" class="touch-controls" aria-hidden="true">
+      <div class="touch-cluster left">
+        <button class="touch-btn move" data-act="left" aria-label="向左移动">◀</button>
+        <button class="touch-btn move" data-act="right" aria-label="向右移动">▶</button>
+      </div>
+      <div class="touch-cluster right">
+        <button class="touch-btn small" data-act="reload" aria-label="换弹">R</button>
+        <button class="touch-btn jump" data-act="jump" aria-label="跳跃">跳</button>
+        <button class="touch-btn fire" data-act="fire" aria-label="射击">射</button>
+      </div>
+    </div>
+
+    <div id="screens">
+      <section class="screen start-screen visible" id="screen-start">
+        <header class="start-topbar">
+          <div class="mini-brand"><span class="mini-creeper" aria-hidden="true"></span> MC STEEL GUN</div>
+          <button id="btnSound" class="ghost-btn" type="button" aria-label="切换声音">♪ 声音开</button>
+        </header>
+
+        <div class="start-layout">
+          <div class="hero">
+            <div class="eyebrow"><span></span> PIXEL SIDE-SCROLL SHOOTER</div>
+            <div class="title-lockup">
+              <svg class="creeper-logo" viewBox="0 0 16 16" aria-hidden="true">
+                <rect width="16" height="16" fill="#73cd51"/>
+                <path fill="#7fda5a" d="M0 0h4v4H0zm8 0h4v4H8zM4 4h4v4H4zm4 4h8v4H8z"/>
+                <path fill="#18240f" d="M3 4h3v3H3zm7 0h3v3h-3zM5 9h6v2H5zM4 11h2v3H4zm6 0h2v3h-2z"/>
+              </svg>
+              <h1><span class="mc-chip">MC</span><span class="title-cn">钢枪大乱斗</span></h1>
+            </div>
+            <p class="tagline">夜闯暮色大道，踩着高低木栈道向前。<br>打碎刷怪笼，把沿途怪物打成像素渣。</p>
+
+            <div class="start-actions">
+              <button id="btnStart" class="mc-btn primary" type="button">
+                <span id="startLabel">开始第 1 关</span>
+                <small id="startSub">暮色大道 · 勇者的夜巡</small>
+              </button>
+              <div class="level-list" id="levelList" aria-label="选择关卡">
+                <button class="level-chip selected" data-level="0" type="button">
+                  <b>01</b><span>暮色大道</span><em>★☆☆</em>
+                </button>
+                <button class="level-chip" data-level="1" type="button">
+                  <b>02</b><span>黄沙荒原</span><em>★★☆</em>
+                </button>
+                <button class="level-chip" data-level="2" type="button">
+                  <b>03</b><span>下界炼狱</span><em>★★★</em>
+                </button>
+              </div>
+            </div>
+
+            <div class="quick-controls">
+              <span><kbd>A</kbd><kbd>D</kbd> 移动</span>
+              <span><kbd>空格</kbd> 跳跃</span>
+              <span><kbd>鼠标</kbd> 瞄准</span>
+              <span><kbd>左键</kbd> 开火</span>
+              <span><kbd>R</kbd> 换弹</span>
+              <span><kbd>P</kbd>/<kbd>ESC</kbd> 暂停</span>
+              <span><kbd>M</kbd> 静音</span>
+              <span>贴着刷怪笼才能打碎</span>
+            </div>
+          </div>
+
+          <aside class="briefing">
+            <div class="panel-title"><span class="status-dot"></span> 作战简报 <b>FIELD MANUAL</b></div>
+            <div class="mission">
+              <div class="mission-mark" aria-hidden="true">➜</div>
+              <div>
+                <strong>任务目标</strong>
+                <p>穿过高低两层木栈道，打碎沿途的刷怪笼并清空怪物，终点传送门才会激活。</p>
+              </div>
+            </div>
+            <div class="enemy-grid">
+              <div class="enemy-card">
+                <svg viewBox="0 0 16 16" class="enemy-icon" aria-hidden="true">
+                  <rect width="16" height="16" fill="#8b704a"/><rect x="2" y="2" width="12" height="12" fill="#c6aa79"/>
+                  <rect x="2" y="2" width="12" height="3" fill="#6f5a3f"/><rect x="4" y="6" width="3" height="3" fill="#2b2118"/><rect x="9" y="6" width="3" height="3" fill="#2b2118"/><rect x="5" y="10" width="6" height="2" fill="#6f5a3f"/>
+                </svg>
+                <b>尸壳</b><small>沙漠近战</small>
+              </div>
+              <div class="enemy-card">
+                <svg viewBox="0 0 16 16" class="enemy-icon" aria-hidden="true">
+                  <rect width="16" height="16" fill="#252b30"/><rect x="3" y="3" width="10" height="10" fill="#d9ddd2"/><rect x="2" y="1" width="12" height="3" fill="#e1b53e"/><rect x="4" y="5" width="2" height="3" fill="#262b2a"/><rect x="10" y="5" width="2" height="3" fill="#262b2a"/><rect x="6" y="10" width="4" height="2" fill="#262b2a"/><rect x="7" y="12" width="2" height="3" fill="#d9ddd2"/>
+                </svg>
+                <b>金盔骷髅</b><small>远程弓箭</small>
+              </div>
+              <div class="enemy-card">
+                <svg viewBox="0 0 16 16" class="enemy-icon" aria-hidden="true">
+                  <rect width="16" height="16" fill="#252b30"/><rect x="2" y="2" width="12" height="12" fill="#3b444d"/><rect x="4" y="1" width="2" height="14" fill="#8d98a3"/><rect x="10" y="1" width="2" height="14" fill="#8d98a3"/><rect x="7" y="4" width="2" height="8" fill="#ff8c42"/><rect x="6" y="12" width="4" height="2" fill="#ffd166"/>
+                </svg>
+                <b>刷怪笼</b><small>贴近击碎</small>
+              </div>
+            </div>
+            <div class="threat-tags">
+              <span>夜行僵尸</span><span>下界猪人</span><span>烈焰人</span><span>幽魂</span>
+              <span>苦力怕王</span><span>末影人</span><span>凋零</span>
+            </div>
+            <div class="loadout">
+              <span>钻石步枪 · 唯一武器</span>
+            </div>
+            <p class="briefing-note">子弹会受重力下坠，距离越远伤害越低。贴到刷怪笼旁边再开枪，才能把它打碎。<br>得分 = 收集的经验 × 时间系数，越快通关分越高。</p>
+          </aside>
+        </div>
+
+        <footer class="start-footer">
+          <span>纯前端 Canvas · 无外部素材 · 离线可玩</span>
+          <span id="bestLine">本机最高分：--</span>
+        </footer>
+      </section>
+
+      <section class="screen" id="screen-pause">
+        <div class="modal small-modal">
+          <div class="kicker">PAUSED</div>
+          <h2>游戏暂停</h2>
+          <p class="modal-sub">喝口水，检查一下弹匣。</p>
+          <div class="modal-actions stack">
+            <button id="btnResume" class="mc-btn primary" type="button">继续战斗</button>
+            <button id="btnRestartPause" class="mc-btn" type="button">重新开始本关</button>
+            <button id="btnMenuPause" class="mc-btn dark" type="button">返回主菜单</button>
+          </div>
+          <div class="pause-controls">
+            <span><kbd>A</kbd><kbd>D</kbd> 移动</span><span><kbd>空格</kbd> 跳跃</span><span><kbd>R</kbd> 换弹</span><span><kbd>P</kbd>/<kbd>ESC</kbd> 暂停</span><span><kbd>M</kbd> 静音</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-complete">
+        <div class="modal">
+          <div class="kicker success">AREA CLEARED</div>
+          <h2 id="completeTitle">关卡完成</h2>
+          <p id="completeSub" class="modal-sub">传送门已通过，下一片区域正在加载。</p>
+          <div class="stars" id="completeStars">★★★</div>
+          <div class="result-grid">
+            <div><span>击杀</span><b id="statKills">0</b></div>
+            <div><span>用时</span><b id="statTime">0:00</b></div>
+            <div><span>经验</span><b id="statXp">0</b></div>
+            <div><span>本关得分</span><b id="statScore">0</b></div>
+          </div>
+          <div class="total-line"><span>累计总分</span><b id="statTotal">0</b></div>
+          <div class="modal-actions">
+            <button id="btnNext" class="mc-btn primary" type="button">进入下一关</button>
+            <button id="btnReplay" class="mc-btn" type="button">重玩本关</button>
+            <button id="btnMenuComplete" class="mc-btn dark" type="button">主菜单</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-gameover">
+        <div class="modal danger-modal">
+          <div class="kicker danger">YOU DIED</div>
+          <h2>你被怪物放倒了</h2>
+          <p class="modal-sub" id="gameoverSub">钢枪还在，子弹还够。再来一次。</p>
+          <div class="result-grid">
+            <div><span>本关击杀</span><b id="goKills">0</b></div>
+            <div><span>坚持时间</span><b id="goTime">0:00</b></div>
+            <div><span>累计得分</span><b id="goScore">0</b></div>
+            <div><span>剩余怪物</span><b id="goLeft">0</b></div>
+          </div>
+          <div class="modal-actions">
+            <button id="btnRetry" class="mc-btn primary" type="button">重新挑战</button>
+            <button id="btnMenuGameover" class="mc-btn dark" type="button">返回主菜单</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-victory">
+        <div class="modal victory-modal">
+          <div class="kicker gold">NETHER GATE BREACHED</div>
+          <h2>你打穿了下界之门</h2>
+          <p class="modal-sub">三片区域的怪物和刷怪笼全部清空。暮色大道、黄沙荒原、下界炼狱，终于安静了。</p>
+          <div class="victory-mark" aria-hidden="true">★</div>
+          <div class="result-grid">
+            <div><span>总击杀</span><b id="vicKills">0</b></div>
+            <div><span>总用时</span><b id="vicTime">0:00</b></div>
+            <div><span>总得分</span><b id="vicScore">0</b></div>
+            <div><span>总经验</span><b id="vicXp">0</b></div>
+          </div>
+          <div class="modal-actions">
+            <button id="btnPlayAgain" class="mc-btn primary" type="button">再战一轮</button>
+            <button id="btnMenuVictory" class="mc-btn dark" type="button">返回主菜单</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
