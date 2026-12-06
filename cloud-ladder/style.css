@@ -786,16 +786,13 @@ h2 {
 
 .touch {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   display: none;
-  align-items: flex-end;
-  justify-content: space-between;
-  padding: 0 20px max(22px, env(safe-area-inset-bottom));
-  pointer-events: none;
-  z-index: 10;
-  transition: opacity 0.28s ease;
+  z-index: 4;
+  pointer-events: auto;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
 }
 
 body:not(.is-playing) .touch {
@@ -805,6 +802,7 @@ body:not(.is-playing) .touch {
 }
 
 body.is-playing .touch {
+  opacity: 1;
   visibility: visible;
 }
 
@@ -812,37 +810,51 @@ body.is-playing .touch {
   display: none;
 }
 
-.joystick-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
+.touch-hint {
+  position: absolute;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 86vw;
+  color: rgba(255, 248, 238, 0.42);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-shadow: 0 2px 10px rgba(6, 6, 20, 0.7);
   pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.touch.active .touch-hint {
+  opacity: 0;
 }
 
 .joystick {
-  position: relative;
-  width: 136px;
-  height: 136px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 120px;
+  height: 120px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   background:
-    radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.11), transparent 46%),
-    radial-gradient(circle at 50% 55%, rgba(21, 24, 52, 0.58), rgba(13, 15, 36, 0.34));
+    radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.1), transparent 46%),
+    radial-gradient(circle at 50% 55%, rgba(21, 24, 52, 0.36), rgba(13, 15, 36, 0.2));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -12px 26px rgba(5, 6, 20, 0.28),
-    0 10px 30px rgba(3, 4, 16, 0.3);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  pointer-events: auto;
-  touch-action: none;
-  cursor: grab;
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 0 -10px 22px rgba(5, 6, 20, 0.18),
+    0 8px 22px rgba(3, 4, 16, 0.16);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
-.joystick:active,
 .joystick.active {
-  cursor: grabbing;
+  opacity: 0.86;
 }
 
 .joystick-ring {
@@ -871,56 +883,9 @@ body.is-playing .touch {
   pointer-events: none;
 }
 
-.joystick-caption {
-  color: rgba(255, 248, 238, 0.38);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-shadow: 0 2px 10px rgba(6, 6, 20, 0.65);
-}
-
-.ctrl {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 16px;
-  background: rgba(20, 22, 45, 0.44);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(3, 4, 16, 0.25);
-  color: rgba(255, 250, 242, 0.8);
-  font-family: var(--font);
-  font-size: 15px;
-  touch-action: none;
-  cursor: pointer;
-  transition: background 0.1s ease, transform 0.1s ease;
-}
-
-.ctrl:active,
-.ctrl.pressed {
-  background: rgba(255, 186, 130, 0.26);
-  border-color: rgba(255, 206, 153, 0.5);
-  transform: scale(0.94);
-}
-
-.ctrl.jump {
-  position: relative;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  background: linear-gradient(150deg, rgba(255, 205, 140, 0.32), rgba(255, 132, 105, 0.3));
-  border-color: rgba(255, 216, 170, 0.45);
-  color: #fff5e6;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  pointer-events: auto;
-  margin-bottom: 4px;
-}
-
 @media (hover: none), (pointer: coarse), (max-width: 860px) {
   .touch {
-    display: flex;
+    display: block;
   }
 
   .key-hint-desktop {
@@ -987,18 +952,13 @@ body.is-playing .touch {
   }
 
   .joystick {
-    width: 118px;
-    height: 118px;
+    width: 104px;
+    height: 104px;
   }
 
   .joystick-knob {
-    width: 49px;
-    height: 49px;
-  }
-
-  .ctrl.jump {
-    width: 70px;
-    height: 70px;
+    width: 46px;
+    height: 46px;
   }
 }
 
@@ -1043,27 +1003,18 @@ body.is-playing .touch {
   }
 
   .joystick {
-    width: 108px;
-    height: 108px;
+    width: 96px;
+    height: 96px;
   }
 
   .joystick-knob {
-    width: 45px;
-    height: 45px;
+    width: 42px;
+    height: 42px;
   }
 
-  .joystick-caption {
+  .touch-hint {
+    bottom: max(10px, env(safe-area-inset-bottom));
     font-size: 8px;
-  }
-
-  .ctrl.jump {
-    width: 64px;
-    height: 64px;
-    font-size: 14px;
-  }
-
-  .touch {
-    padding: 0 16px max(14px, env(safe-area-inset-bottom));
   }
 
   .screen {

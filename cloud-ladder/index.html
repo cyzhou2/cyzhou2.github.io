@@ -78,7 +78,7 @@
           </div>
           <div class="rule">
             <div class="rule-icon">⤴</div>
-            <div><b>断开的云朵要起跳</b><span>按住方向键，空格跳过去</span></div>
+            <div><b>断开的云朵要起跳</b><span>按住方向键，空格或上推摇杆跳过去</span></div>
           </div>
           <div class="rule">
             <div class="rule-icon">✦</div>
@@ -93,7 +93,7 @@
 
         <div class="panel-foot">
           <span class="key-hint-desktop">方向键 / WASD 移动 · 空格跳跃 · P 暂停</span>
-          <span class="key-hint-touch">左侧摇杆移动 / 攀爬 · 右下跳跃</span>
+          <span class="key-hint-touch">按住屏幕拖动移动 / 攀爬 · 向上推起跳</span>
           <span class="best-chip">最佳 <b id="startBest">0</b></span>
         </div>
       </div>
@@ -129,14 +129,11 @@
     </section>
 
     <div id="touch" class="touch">
-      <div class="joystick-wrap">
-        <div class="joystick" id="joystick" role="group" aria-label="移动与攀爬摇杆">
-          <div class="joystick-ring"></div>
-          <div class="joystick-knob" id="joystickKnob"></div>
-        </div>
-        <div class="joystick-caption">移动 / 攀爬</div>
+      <div class="touch-hint">按住屏幕拖动 · 移动 / 攀爬 · 向上推起跳</div>
+      <div class="joystick" id="joystick" role="group" aria-label="移动与攀爬摇杆">
+        <div class="joystick-ring"></div>
+        <div class="joystick-knob" id="joystickKnob"></div>
       </div>
-      <button class="ctrl jump" data-btn="jump" type="button" aria-label="跳跃">跳</button>
     </div>
   </main>
 

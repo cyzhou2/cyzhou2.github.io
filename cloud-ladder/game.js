@@ -38,6 +38,7 @@
     featherBar: $('featherBar'),
     joystick: $('joystick'),
     joystickKnob: $('joystickKnob'),
+    touch: $('touch'),
   };
 
   const TAU = Math.PI * 2;
@@ -168,7 +169,7 @@
   const joystick = {
     active: false,
     pointerId: null,
-    wasUp: false,
+    wasJump: false,
     centerX: 0,
     centerY: 0,
     radius: 1,
@@ -361,7 +362,6 @@
     joystick.active = false;
     joystick.pointerId = null;
     resetJoystickVisual();
-    document.querySelectorAll('.ctrl.pressed').forEach((b) => b.classList.remove('pressed'));
   }
 
   function keyDown(e) {
@@ -423,52 +423,36 @@
   function resetJoystickVisual() {
     input.joyX = 0;
     input.joyY = 0;
-    joystick.wasUp = false;
-    if (els.joystick) els.joystick.classList.remove('active');
+    joystick.wasJump = false;
+    joystick.active = false;
+    joystick.pointerId = null;
+    if (els.touch) els.touch.classList.remove('active');
+    if (els.joystick) {
+      els.joystick.classList.remove('active');
+      els.joystick.style.left = '';
+      els.joystick.style.top = '';
+    }
     if (els.joystickKnob) {
       els.joystickKnob.style.transform = 'translate(-50%, -50%)';
     }
   }
 
   function bindTouchControls() {
-    const jumpBtn = document.querySelector('[data-btn="jump"]');
-    if (jumpBtn) {
-      let active = false;
-      const down = (e) => {
-        e.preventDefault();
-        if (active) return;
-        active = true;
-        jumpBtn.classList.add('pressed');
-        audio.ensure();
-        if (game.mode !== 'playing') return;
-        input.jumpPressed = true;
-        pressJumpKey('touch-jump');
-      };
-      const up = (e) => {
-        if (e) e.preventDefault();
-        if (!active) return;
-        active = false;
-        jumpBtn.classList.remove('pressed');
-        releaseJumpKey('touch-jump');
-      };
-      jumpBtn.addEventListener('pointerdown', down);
-      jumpBtn.addEventListener('pointerup', up);
-      jumpBtn.addEventListener('pointercancel', up);
-      jumpBtn.addEventListener('pointerleave', up);
-      jumpBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
-
     bindJoystick();
   }
 
   function updateJoystick(clientX, clientY) {
     const dx0 = clientX - joystick.centerX;
     const dy0 = clientY - joystick.centerY;
-    const len = Math.hypot(dx0, dy0) || 1;
+    const len = Math.hypot(dx0, dy0);
     const max = joystick.radius;
-    const capped = Math.min(len, max);
-    const nx = (dx0 / len) * (capped / max);
-    const ny = (dy0 / len) * (capped / max);
+    let nx = 0;
+    let ny = 0;
+    if (len > 0.001) {
+      const capped = Math.min(len, max);
+      nx = (dx0 / len) * (capped / max);
+      ny = (dy0 / len) * (capped / max);
+    }
     const dx = nx * max;
     const dy = ny * max;
 
@@ -486,28 +470,45 @@
     input.up = input.joyY < -0.28;
     input.down = input.joyY > 0.32;
 
-    if (game.mode === 'playing' && input.up && !joystick.wasUp && !player.climbing) {
+    const absX = Math.abs(input.joyX);
+    const absY = Math.abs(input.joyY);
+
+    // On a ladder, a mostly vertical push keeps the player centered. Only a
+    // clearly sideways drag (more than roughly 32 degrees off vertical) moves
+    // off the rope.
+    if (player.climbing && (input.up || input.down) && absX < absY * 0.62) {
+      input.left = false;
+      input.right = false;
+    }
+
+    // While walking, a shallow upward diagonal must not fire a jump. Only an
+    // upward push steeper than about 45 degrees counts as jump intent, so the
+    // player can still hold left/right to jump across a gap.
+    const jumpIntent = input.joyY < -0.4 && absY > absX * 0.92;
+    if (game.mode === 'playing' && jumpIntent && !joystick.wasJump && !player.climbing) {
       input.jumpPressed = true;
     }
-    joystick.wasUp = input.up;
+    joystick.wasJump = jumpIntent;
   }
 
   function bindJoystick() {
-    if (!els.joystick) return;
+    if (!els.touch || !els.joystick) return;
 
     const down = (e) => {
       e.preventDefault();
-      if (game.mode !== 'playing') return;
+      if (game.mode !== 'playing' || joystick.active) return;
       audio.ensure();
       joystick.active = true;
       joystick.pointerId = e.pointerId;
-      const rect = els.joystick.getBoundingClientRect();
-      joystick.centerX = rect.left + rect.width / 2;
-      joystick.centerY = rect.top + rect.height / 2;
-      joystick.radius = rect.width * 0.31;
+      joystick.centerX = e.clientX;
+      joystick.centerY = e.clientY;
+      joystick.radius = (els.joystick.offsetWidth || 104) * 0.28;
+      els.joystick.style.left = e.clientX + 'px';
+      els.joystick.style.top = e.clientY + 'px';
       els.joystick.classList.add('active');
+      els.touch.classList.add('active');
       try {
-        els.joystick.setPointerCapture(e.pointerId);
+        els.touch.setPointerCapture(e.pointerId);
       } catch (err) {
         /* pointer capture is best effort */
       }
@@ -523,25 +524,23 @@
     const up = (e) => {
       if (!joystick.active || (e && e.pointerId !== joystick.pointerId)) return;
       if (e) e.preventDefault();
-      joystick.active = false;
-      joystick.pointerId = null;
       input.left = false;
       input.right = false;
       input.up = false;
       input.down = false;
       resetJoystickVisual();
       try {
-        els.joystick.releasePointerCapture(e.pointerId);
+        els.touch.releasePointerCapture(e.pointerId);
       } catch (err) {
         /* pointer capture is best effort */
       }
     };
 
-    els.joystick.addEventListener('pointerdown', down);
-    els.joystick.addEventListener('pointermove', move);
-    els.joystick.addEventListener('pointerup', up);
-    els.joystick.addEventListener('pointercancel', up);
-    els.joystick.addEventListener('contextmenu', (e) => e.preventDefault());
+    els.touch.addEventListener('pointerdown', down);
+    els.touch.addEventListener('pointermove', move);
+    els.touch.addEventListener('pointerup', up);
+    els.touch.addEventListener('pointercancel', up);
+    els.touch.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   /* ------------------------------------------------------------
@@ -1093,7 +1092,7 @@
      ------------------------------------------------------------ */
   function loadBest() {
     try {
-      const v = parseInt(localStorage.getItem('cloudladder.best.v1') || '0', 10);
+      const v = parseInt(localStorage.getItem('cloudladder.best.v2') || '0', 10);
       return Number.isFinite(v) ? v : 0;
     } catch (e) {
       return 0;
@@ -1102,7 +1101,7 @@
 
   function saveBest(v) {
     try {
-      localStorage.setItem('cloudladder.best.v1', String(v));
+      localStorage.setItem('cloudladder.best.v2', String(v));
     } catch (e) {
       /* storage can be unavailable in private mode */
     }
@@ -1110,7 +1109,7 @@
 
   function loadBestAltitude() {
     try {
-      const v = parseFloat(localStorage.getItem('cloudladder.bestAltitude.v1') || '0');
+      const v = parseFloat(localStorage.getItem('cloudladder.bestAltitude.v2') || '0');
       return Number.isFinite(v) ? Math.max(0, v) : 0;
     } catch (e) {
       return 0;
@@ -1119,12 +1118,24 @@
 
   function saveBestAltitude(v) {
     try {
-      localStorage.setItem('cloudladder.bestAltitude.v1', String(Math.round(v)));
+      localStorage.setItem('cloudladder.bestAltitude.v2', String(Math.round(v)));
     } catch (e) {
       /* ignore */
     }
   }
 
+  // One-time v1 cleanup: bumping the storage version resets records on every
+  // device that loads this build, as requested.
+  function clearLegacyRecords() {
+    try {
+      localStorage.removeItem('cloudladder.best.v1');
+      localStorage.removeItem('cloudladder.bestAltitude.v1');
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  clearLegacyRecords();
   game.best = loadBest();
   game.bestAltitude = loadBestAltitude();
   game.skyBestAltitude = game.bestAltitude;
