@@ -114,6 +114,10 @@
       document.querySelectorAll('[data-mute]').forEach((b) => {
         b.textContent = this.muted ? '声音：关' : '声音：开';
       });
+      document.querySelectorAll('[data-mute-icon]').forEach((b) => {
+        b.textContent = this.muted ? '×' : '♪';
+        b.setAttribute('aria-label', this.muted ? '取消静音' : '静音');
+      });
     }
     toggle() { this.ensure(); this.setMuted(!this.muted); }
     tone(freq, dur, type, vol, slideTo, when) {
@@ -222,8 +226,99 @@
   let game = null;
   const keys = Object.create(null);
   const mouse = { x: VIEW_W / 2, y: VIEW_H / 2, down: false, pressed: false, worldX: 0, worldY: 0 };
-  const touch = { left: false, right: false, fire: false, jump: false };
+  const touch = { fire: false, axisX: 0, axisY: 0, joystickJumpLatch: false };
   let jumpQueued = false;
+  let jumpHoldAssist = 0;
+
+  const joystickEl = document.getElementById('joystick');
+  const joystickZone = document.getElementById('joystickZone');
+  const joystickKnob = joystickEl ? joystickEl.querySelector('.joystick-knob') : null;
+  let joystickPointer = null;
+  let joystickOrigin = { x: 0, y: 0 };
+  let joystickRadius = 46;
+  let joystickActive = false;
+
+  function resetJoystick() {
+    joystickPointer = null;
+    joystickActive = false;
+    touch.axisX = 0;
+    touch.axisY = 0;
+    touch.joystickJumpLatch = false;
+    if (joystickEl) joystickEl.classList.remove('active');
+    if (joystickKnob) joystickKnob.style.transform = 'translate(0px, 0px)';
+  }
+
+  function updateJoystick(e) {
+    if (!joystickActive || e.pointerId !== joystickPointer) return;
+    const shell = document.getElementById('gameShell').getBoundingClientRect();
+    let dx = e.clientX - shell.left - joystickOrigin.x;
+    let dy = e.clientY - shell.top - joystickOrigin.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > joystickRadius) {
+      dx = (dx / dist) * joystickRadius;
+      dy = (dy / dist) * joystickRadius;
+    }
+    touch.axisX = clamp(dx / joystickRadius, -1, 1);
+    touch.axisY = clamp(dy / joystickRadius, -1, 1);
+    if (Math.abs(touch.axisX) < 0.13) touch.axisX = 0;
+    if (joystickKnob) joystickKnob.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+    if (touch.axisY < -0.58 && !touch.joystickJumpLatch) {
+      jumpQueued = true;
+      jumpHoldAssist = 0.4;
+      touch.joystickJumpLatch = true;
+    }
+    if (touch.axisY > -0.24) touch.joystickJumpLatch = false;
+  }
+
+  function beginJoystick(e) {
+    if (!game || game.mode !== 'playing' || !game.touchMode) return;
+    if (joystickActive) return;
+    e.preventDefault();
+    audio.ensure();
+    joystickActive = true;
+    joystickPointer = e.pointerId;
+    const shell = document.getElementById('gameShell').getBoundingClientRect();
+    joystickOrigin = {
+      x: e.clientX - shell.left,
+      y: e.clientY - shell.top
+    };
+    const size = joystickEl ? (joystickEl.offsetWidth || 100) : 100;
+    joystickRadius = Math.max(34, Math.min(52, size * 0.44));
+    if (joystickEl) {
+      joystickEl.style.left = joystickOrigin.x + 'px';
+      joystickEl.style.top = joystickOrigin.y + 'px';
+      joystickEl.classList.add('active');
+    }
+    updateJoystick(e);
+    if (joystickZone && joystickZone.setPointerCapture) {
+      try { joystickZone.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function endJoystick(e) {
+    if (e && e.pointerId !== undefined && e.pointerId !== joystickPointer) return;
+    if (!joystickActive && !joystickPointer) return;
+    if (e) e.preventDefault();
+    resetJoystick();
+  }
+
+  if (joystickZone) {
+    joystickZone.addEventListener('pointerdown', beginJoystick);
+    joystickZone.addEventListener('pointermove', updateJoystick);
+    joystickZone.addEventListener('pointerup', endJoystick);
+    joystickZone.addEventListener('pointercancel', endJoystick);
+    joystickZone.addEventListener('pointerleave', (e) => {
+      if (!joystickActive) return;
+      if (joystickZone.hasPointerCapture && joystickZone.hasPointerCapture(e.pointerId)) return;
+      endJoystick(e);
+    });
+  }
+  window.addEventListener('pointerup', (e) => {
+    if (joystickActive) endJoystick(e);
+  });
+  window.addEventListener('pointercancel', (e) => {
+    if (joystickActive) endJoystick(e);
+  });
 
   function refreshMouseFromEvent(e) {
     const rect = canvas.getBoundingClientRect();
@@ -276,6 +371,8 @@
   });
   window.addEventListener('blur', () => {
     mouse.down = false;
+    touch.fire = false;
+    resetJoystick();
     for (const k in keys) keys[k] = false;
   });
 
@@ -284,28 +381,41 @@
     const down = (e) => {
       e.preventDefault();
       audio.ensure();
-      if (act === 'left') touch.left = true;
-      else if (act === 'right') touch.right = true;
-      else if (act === 'fire') { touch.fire = true; mouse.pressed = true; }
-      else if (act === 'jump') jumpQueued = true;
+      if (act === 'fire') { touch.fire = true; mouse.pressed = true; }
       else if (act === 'reload') game && game.playerStartReload();
       btn.classList.add('held');
       if (btn.setPointerCapture) { try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } }
     };
     const up = (e) => {
       if (e) e.preventDefault();
-      if (act === 'left') touch.left = false;
-      else if (act === 'right') touch.right = false;
-      else if (act === 'fire') touch.fire = false;
+      if (act === 'fire') touch.fire = false;
       btn.classList.remove('held');
     };
     btn.addEventListener('pointerdown', down);
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
     btn.addEventListener('pointerleave', (e) => {
-      if (act !== 'jump' && act !== 'reload' && act !== 'switch') up(e);
+      if (act !== 'reload') up(e);
     });
   });
+
+  document.querySelectorAll('.touch-tool').forEach((btn) => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.ensure();
+      const act = btn.dataset.act;
+      if (act === 'pause' && game) game.togglePause();
+      else if (act === 'mute') audio.toggle();
+    });
+  });
+  function updateTouchIcons() {
+    document.querySelectorAll('[data-mute-icon]').forEach((b) => {
+      b.textContent = audio.muted ? '×' : '♪';
+      b.setAttribute('aria-label', audio.muted ? '取消静音' : '静音');
+    });
+  }
+  updateTouchIcons();
 
   // ---------------------------------------------------------------- data
   const LEVELS = [
@@ -411,7 +521,7 @@
       shootCd: 0.8 + Math.random() * 1.4, aimTimer: 0, aimAngle: 0,
       fuse: -1, jumpCd: 0, throwCd: 1.1 + Math.random() * 1.6, enraged: false,
       fly: !!d.fly, baseY: y, floatPhase: Math.random() * TAU,
-      dodgeCd: 0, invuln: 0, bossKind: null, helmet: false
+      dodgeCd: 0, invuln: 0, bossKind: null, helmet: false, edgeJumpTimer: 0
     };
   }
 
@@ -478,7 +588,7 @@
     solids.push({ x: arenaX, y: GROUND_Y, w: width - arenaX, h: 330, type: 'ground' });
 
     // Two-tier route: a lower dirt road and a chain of raised wooden ledges.
-    const upperY = GROUND_Y - 108;
+    const upperY = GROUND_Y - 104;
     function addUpper(ux, uw) {
       if (uw < 80) return null;
       for (const u of uppers) {
@@ -714,13 +824,37 @@
       this.pausedFrom = 'playing';
       this.autotest = new URLSearchParams(location.search).has('autotest');
       this.touchMode = new URLSearchParams(location.search).has('touch') || ('ontouchstart' in window);
+      this.autoOrientationPause = false;
       this.botInput = { left: false, right: true, jump: false, fire: false, aim: 0 };
       this.lastTime = performance.now();
       this.boundLoop = (t) => this.loop(t);
       this.bindUI();
       this.setupMenu();
-      if (this.touchMode) document.body.classList.add('touch');
+      if (this.touchMode) {
+        document.body.classList.add('touch');
+        const orientationHandler = () => this.checkOrientation();
+        window.addEventListener('resize', orientationHandler);
+        window.addEventListener('orientationchange', orientationHandler);
+        this.checkOrientation();
+      }
       requestAnimationFrame(this.boundLoop);
+    }
+
+    checkOrientation() {
+      if (!this.touchMode) return;
+      const portrait = window.matchMedia('(orientation: portrait)').matches || window.innerHeight > window.innerWidth;
+      document.body.classList.toggle('portrait-lock', portrait);
+      if (portrait) {
+        resetJoystick();
+        touch.fire = false;
+        if (this.mode === 'playing') {
+          this.autoOrientationPause = true;
+          this.togglePause();
+        }
+      } else if (this.autoOrientationPause) {
+        this.autoOrientationPause = false;
+        if (this.mode === 'paused') this.resume();
+      }
     }
 
     setupMenu() {
@@ -910,6 +1044,8 @@
 
     togglePause() {
       if (this.mode === 'playing') {
+        resetJoystick();
+        touch.fire = false;
         this.mode = 'paused';
         this.pausedFrom = 'playing';
         this.setGameUI(false);
@@ -1201,19 +1337,21 @@
 
     const bot = this.autotest ? this.botInput : null;
     let move = 0;
-    if (keys.KeyA || keys.ArrowLeft || touch.left || (bot && bot.left)) move -= 1;
-    if (keys.KeyD || keys.ArrowRight || touch.right || (bot && bot.right)) move += 1;
-    if (move !== 0) {
-      p.facing = move;
+    if (keys.KeyA || keys.ArrowLeft || (bot && bot.left)) move -= 1;
+    if (keys.KeyD || keys.ArrowRight || (bot && bot.right)) move += 1;
+    move = clamp(move + touch.axisX, -1, 1);
+    if (Math.abs(move) > 0.02) {
+      p.facing = move > 0 ? 1 : -1;
       p.vx = approach(p.vx, move * 290, (p.onGround ? 2600 : 1700) * dt);
     } else {
       p.vx = approach(p.vx, 0, (p.onGround ? 3000 : 850) * dt);
     }
     p.walk += Math.abs(p.vx) * dt * 0.05;
 
-    const jumping = keys.Space || keys.KeyW || keys.ArrowUp || touch.jump || (bot && bot.jump);
+    const jumping = keys.Space || keys.KeyW || keys.ArrowUp || touch.axisY < -0.3 || jumpHoldAssist > 0 || (bot && bot.jump);
+    if (jumpHoldAssist > 0) jumpHoldAssist = Math.max(0, jumpHoldAssist - dt);
     if (p.jumpBuffer > 0 && p.coyote > 0) {
-      p.vy = -710;
+      p.vy = -760;
       p.onGround = false;
       p.coyote = 0;
       p.jumpBuffer = 0;
@@ -1294,17 +1432,53 @@
   Game.prototype.getAutoAim = function () {
     const p = this.player;
     if (!p) return null;
-    let target = null;
-    let best = 1e9;
+    const px = p.x + p.w / 2;
+    const py = p.y + 22;
+    let enemyTarget = null;
+    let enemyDist = 1e9;
     for (const e of this.enemies) {
       if (e.dead) continue;
-      const dx = e.x + e.w / 2 - (p.x + p.w / 2);
-      const dy = e.y + e.h * 0.45 - (p.y + 22);
+      const dx = e.x + e.w / 2 - px;
+      const dy = e.y + e.h * 0.45 - py;
       const d = dx * dx + dy * dy;
-      if (d < best && Math.abs(dx) < 700) { best = d; target = e; }
+      if (d < enemyDist) { enemyDist = d; enemyTarget = e; }
+    }
+    let cageTarget = null;
+    let cageDist = 1e9;
+    for (const c of this.spawners) {
+      if (c.dead) continue;
+      const dx = c.x + c.w / 2 - px;
+      const dy = c.y + c.h / 2 - py;
+      const d = dx * dx + dy * dy;
+      if (d < cageDist) { cageDist = d; cageTarget = c; }
+    }
+    // A cage the player is almost touching must win over a distant upper-floor mob.
+    let target = null;
+    let tx = 0;
+    let ty = 0;
+    if (cageTarget && cageDist <= 165 * 165) {
+      target = cageTarget;
+      tx = cageTarget.x + cageTarget.w / 2;
+      ty = cageTarget.y + cageTarget.h / 2;
+    } else if (enemyTarget && enemyDist <= cageDist) {
+      target = enemyTarget;
+      tx = enemyTarget.x + enemyTarget.w / 2;
+      ty = enemyTarget.y + enemyTarget.h * 0.45;
+    } else if (cageTarget) {
+      target = cageTarget;
+      tx = cageTarget.x + cageTarget.w / 2;
+      ty = cageTarget.y + cageTarget.h / 2;
+    } else if (enemyTarget) {
+      target = enemyTarget;
+      tx = enemyTarget.x + enemyTarget.w / 2;
+      ty = enemyTarget.y + enemyTarget.h * 0.45;
     }
     if (!target) return null;
-    return Math.atan2(target.y + target.h * 0.45 - (p.y + 22), target.x + target.w / 2 - (p.x + p.w / 2));
+    const dx = tx - px;
+    const dy = ty - py;
+    const travel = Math.hypot(dx, dy) / 1700;
+    const drop = 0.5 * 520 * travel * travel;
+    return Math.atan2(dy - drop, dx);
   };
 
   Game.prototype.moveEntity = function (e, dt, solids) {
@@ -1486,6 +1660,7 @@
       e.hitFlash = Math.max(0, e.hitFlash - dt);
       e.attackCd = Math.max(0, e.attackCd - dt);
       e.jumpCd = Math.max(0, e.jumpCd - dt);
+      e.edgeJumpTimer = Math.max(0, (e.edgeJumpTimer || 0) - dt);
       e.anim += dt;
       const dx = player.x + player.w / 2 - (e.x + e.w / 2);
       const dist = Math.abs(dx);
@@ -1516,17 +1691,40 @@
 
       if (e.type === 'zombie' || e.type === 'husk' || e.type === 'piglin') {
         e.dir = sign(dx) || 1;
-        if (dist > 30) e.vx = approach(e.vx, e.dir * e.speed, 1000 * dt);
-        else e.vx = approach(e.vx, 0, 1400 * dt);
+        if (e.edgeJumpTimer > 0) {
+          e.vx = approach(e.vx, e.dir * 235, 240 * dt);
+        } else if (dist > 30) {
+          e.vx = approach(e.vx, e.dir * e.speed, 1000 * dt);
+        } else {
+          e.vx = approach(e.vx, 0, 1400 * dt);
+        }
         if (e.onGround) {
           const aheadX = e.x + (e.dir > 0 ? e.w + 10 : -10);
-          if (!this.solidAt(aheadX, e.y + e.h + 8)) {
-            // Melee mobs never walk off a ledge and kill themselves.
-            e.vx = 0;
+          const footY = e.y + e.h + 8;
+          if (!this.solidAt(aheadX, footY)) {
+            // Look across the gap. If there is a landing and the player is on
+            // the far side, take the jump; otherwise stop at the edge.
+            let landing = false;
+            for (let d = 16; d <= 180; d += 8) {
+              const probeX = e.x + e.dir * (e.w + d);
+              if (this.solidAt(probeX, footY)) {
+                landing = true;
+                break;
+              }
+            }
+            const playerOnFarSide = (player.x + player.w / 2 - (e.x + e.w / 2)) * e.dir > 18;
+            if (landing && playerOnFarSide && e.jumpCd <= 0) {
+              e.vx = e.dir * 235;
+              e.vy = -700;
+              e.jumpCd = 1.2;
+              e.edgeJumpTimer = 0.9;
+            } else {
+              e.vx = 0;
+            }
           }
           const playerAbove = player.y + player.h < e.y + e.h - 26;
           if (playerAbove && dist < 150 && e.jumpCd <= 0) {
-            e.vy = -660;
+            e.vy = -700;
             e.jumpCd = 1.4;
           }
         }
@@ -1785,29 +1983,34 @@
   Game.prototype.endermanDodge = function (e) {
     if (!e || e.dodgeCd > 0 || !this.player) return;
     const p = this.player;
-    const leftX = p.x - 128 - e.w;
-    const rightX = p.x + p.w + 92;
+    // Front is where the player is aiming. Behind is the opposite half.
+    const aimX = Math.cos(p.aim);
+    const frontDir = Math.abs(aimX) > 0.12 ? (aimX > 0 ? 1 : -1) : (p.facing || 1);
+    const playerCenter = p.x + p.w / 2;
+    const behindCenter = playerCenter - frontDir * 54;
+    const behindX = behindCenter - e.w / 2;
+    const otherX = playerCenter + frontDir * 90 - e.w / 2;
     const arenaLeft = this.level.width - 1000;
     const arenaRight = this.level.width - 90;
-    let candidates = [p.facing > 0 ? leftX : rightX, p.facing > 0 ? rightX : leftX];
     let tx = null;
-    for (const cx of candidates) {
+    for (const cx of [behindX, otherX]) {
       const clamped = clamp(cx, arenaLeft, arenaRight - e.w);
       if (this.solidAt(clamped + e.w / 2, GROUND_Y + 10)) { tx = clamped; break; }
     }
-    if (tx === null) tx = clamp(p.x - 128 - e.w, arenaLeft, arenaRight - e.w);
+    if (tx === null) tx = clamp(behindX, arenaLeft, arenaRight - e.w);
     const oldX = e.x;
     e.x = tx;
     e.y = GROUND_Y - e.h;
     e.vx = 0;
     e.vy = 0;
+    e.dir = frontDir;
     e.dodgeCd = 3.4;
     e.invuln = 0.34;
-    e.attackCd = 0;
+    e.attackCd = 1.15;
     e.throwCd = Math.max(e.throwCd, 0.8);
     if (!e.dodgeToastShown) {
       e.dodgeToastShown = true;
-      this.setToast('末影人瞬移了！', '它出现在你身后，小心偷袭', '#c9a5ff', 2.2);
+      this.setToast('末影人瞬移了！', '它闪到你瞄准方向的后方，顺手给了一刀', '#c9a5ff', 2.2);
     }
     this.addParticles(oldX + e.w / 2, GROUND_Y - e.h / 2, 22, {
       colors: ['#a970ff', '#e1c4ff', '#35174d', '#0b0610'],
@@ -1817,9 +2020,19 @@
       colors: ['#a970ff', '#e1c4ff', '#35174d', '#0b0610'],
       speed: 160, life: 0.7, size: 4, gravity: 80, glow: true
     });
+    // The ambush itself is a guaranteed slash, not just a body-block.
+    const dx = Math.abs((e.x + e.w / 2) - playerCenter);
+    const dy = Math.abs((e.y + e.h / 2) - (p.y + p.h / 2));
+    if (dx < 96 && dy < 112) {
+      this.damagePlayer(12, e.x, true);
+      this.addText(p.x + p.w / 2, p.y - 12, '背刺!', '#ff9b7a', 0.9, 15);
+      this.addParticles(p.x + p.w / 2, p.y + 20, 14, {
+        colors: ['#ff6f61', '#c9a5ff', '#2b1835'], speed: 180, life: 0.5, size: 3, gravity: 200
+      });
+    }
     audio.tone(880, 0.12, 'square', 0.07, 1320);
     this.addText(e.x + e.w / 2, e.y - 8, '瞬移！', '#d6b3ff', 0.8, 14);
-    this.camera.shake = Math.max(this.camera.shake, 3);
+    this.camera.shake = Math.max(this.camera.shake, 5);
   };
 
   Game.prototype.updateSpawners = function (dt) {
@@ -3888,20 +4101,20 @@
 
   Game.prototype.drawTouchWeaponHUD = function (p) {
     const state = p.weapons[p.weapon];
-    this.drawPanel(18, 88, 252, 58);
-    this.drawRifleIcon(28, 103, 0.95);
+    this.drawPanel(18, 88, 224, 52);
+    this.drawRifleIcon(28, 99, 0.82);
     const ammo = state.mag + ' / ' + state.reserve;
     ctx.fillStyle = state.mag > 0 ? '#f3f9e7' : '#ff6f61';
-    ctx.font = '900 20px "Cascadia Mono", "Consolas", monospace';
+    ctx.font = '900 18px "Cascadia Mono", "Consolas", monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(ammo, 104, 128);
+    ctx.fillText(ammo, 96, 121);
     if (p.reloading >= 0) {
       const ww = WEAPONS[p.reloading];
       const t = 1 - p.reloadTimer / ww.reload;
       ctx.fillStyle = '#1c271d';
-      ctx.fillRect(104, 135, 140, 5);
+      ctx.fillRect(96, 127, 130, 5);
       ctx.fillStyle = '#ffd166';
-      ctx.fillRect(104, 135, 140 * clamp(t, 0, 1), 5);
+      ctx.fillRect(96, 127, 130 * clamp(t, 0, 1), 5);
     }
   };
 
@@ -3966,7 +4179,7 @@
     const a = clamp(this.hintTimer / 0.7, 0, 1);
     ctx.globalAlpha = a;
     const text = this.touchMode
-      ? '左侧移动 · 右侧跳跃 / 射击 · 贴近打碎刷怪笼'
+      ? '左侧轮盘移动 / 上推跳跃 · 右侧射击 · 贴近打碎笼子'
       : '鼠标瞄准 · 左键连射 · R 换弹 · 贴近打碎刷怪笼';
     const w = this.touchMode ? 430 : 500;
     const x = 480 - w / 2;

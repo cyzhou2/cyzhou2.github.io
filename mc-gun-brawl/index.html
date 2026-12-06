@@ -15,14 +15,26 @@
     <div id="fatal" role="alert"></div>
 
     <div id="touch" class="touch-controls" aria-hidden="true">
-      <div class="touch-cluster left">
-        <button class="touch-btn move" data-act="left" aria-label="向左移动">◀</button>
-        <button class="touch-btn move" data-act="right" aria-label="向右移动">▶</button>
+      <div id="joystickZone" class="joystick-zone" aria-label="移动轮盘：拖动左右移动，向上跳过障碍"></div>
+      <div id="joystick" class="joystick" aria-hidden="true">
+        <div class="joystick-ring"></div>
+        <div class="joystick-knob"></div>
+      </div>
+      <div class="touch-tools">
+        <button class="touch-tool" data-act="pause" aria-label="暂停">Ⅱ</button>
+        <button class="touch-tool" data-act="mute" aria-label="静音" data-mute-icon>♪</button>
       </div>
       <div class="touch-cluster right">
         <button class="touch-btn small" data-act="reload" aria-label="换弹">R</button>
-        <button class="touch-btn jump" data-act="jump" aria-label="跳跃">跳</button>
         <button class="touch-btn fire" data-act="fire" aria-label="射击">射</button>
+      </div>
+    </div>
+
+    <div id="rotateHint" class="rotate-hint" role="alertdialog" aria-label="请旋转手机">
+      <div class="rotate-card">
+        <div class="rotate-icon" aria-hidden="true">↻</div>
+        <h2>请旋转手机</h2>
+        <p>本游戏需要横屏游玩。<br>把手机横过来，轮盘和战场都会更舒服。</p>
       </div>
     </div>
 
