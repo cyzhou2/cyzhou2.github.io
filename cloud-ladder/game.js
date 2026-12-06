@@ -190,7 +190,6 @@
     path: [],
     step: 0,
     jump: null,
-    float: null,
     trail: [],
     phase: 0,
     bob: 0,
@@ -238,6 +237,13 @@
     if (game.mode === 'start') {
       game.cameraY = -H * 0.64;
       if (gen.lastAnchor) player.x = gen.lastAnchor.cx;
+    }
+
+    // Rotating into landscape revives a persisted help mode.
+    if (!guide.on && guidePersisted() && isLandscape()) {
+      guide.on = true;
+      if (els.guideChip) els.guideChip.classList.remove('hidden');
+      if (game.mode === 'playing') guideResetToPlayer();
     }
   }
 
@@ -399,16 +405,24 @@
     if (e.repeat) return;
 
     // Hidden landscape cheat code. It is intentionally never shown in the UI.
+    // The keystroke that completes the phrase is swallowed so the trailing "p"
+    // never opens the pause menu; a later P press pauses as usual.
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.length === 1) {
       cheatBuffer.push(e.key.toLowerCase());
       while (cheatBuffer.length > 4) cheatBuffer.shift();
-      if (cheatBuffer.join('') === 'help') activateGuide();
+      if (cheatBuffer.join('') === 'help') {
+        cheatBuffer.length = 0;
+        activateGuide();
+        return;
+      }
     }
 
     audio.ensure();
 
     if (game.mode === 'start') {
-      if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') startGame();
+      // Any key starts the run, so landscape play never needs the mouse.
+      if (code === 'Tab' || code === 'F5' || code === 'F12') return;
+      startGame();
       return;
     }
     if (game.mode === 'over') {
@@ -422,9 +436,6 @@
     if (game.mode !== 'playing') return;
 
     if (code === 'KeyP' || code === 'Escape') {
-      // In help mode the "p" that ends the hidden cheat phrase must not open
-      // the pause menu.
-      if (guide.on && code === 'KeyP') return;
       pauseGame();
       return;
     }
@@ -1134,7 +1145,7 @@
      ------------------------------------------------------------ */
   function loadBest() {
     try {
-      const v = parseInt(localStorage.getItem('cloudladder.best.v2') || '0', 10);
+      const v = parseInt(localStorage.getItem('cloudladder.best.v3') || '0', 10);
       return Number.isFinite(v) ? v : 0;
     } catch (e) {
       return 0;
@@ -1143,7 +1154,7 @@
 
   function saveBest(v) {
     try {
-      localStorage.setItem('cloudladder.best.v2', String(v));
+      localStorage.setItem('cloudladder.best.v3', String(v));
     } catch (e) {
       /* storage can be unavailable in private mode */
     }
@@ -1151,7 +1162,7 @@
 
   function loadBestAltitude() {
     try {
-      const v = parseFloat(localStorage.getItem('cloudladder.bestAltitude.v2') || '0');
+      const v = parseFloat(localStorage.getItem('cloudladder.bestAltitude.v3') || '0');
       return Number.isFinite(v) ? Math.max(0, v) : 0;
     } catch (e) {
       return 0;
@@ -1160,18 +1171,20 @@
 
   function saveBestAltitude(v) {
     try {
-      localStorage.setItem('cloudladder.bestAltitude.v2', String(Math.round(v)));
+      localStorage.setItem('cloudladder.bestAltitude.v3', String(Math.round(v)));
     } catch (e) {
       /* ignore */
     }
   }
 
-  // One-time v1 cleanup: bumping the storage version resets records on every
-  // device that loads this build, as requested.
+  // Bumping the storage version clears every older record on every device, as
+  // requested. The v3 keys start empty.
   function clearLegacyRecords() {
     try {
       localStorage.removeItem('cloudladder.best.v1');
       localStorage.removeItem('cloudladder.bestAltitude.v1');
+      localStorage.removeItem('cloudladder.best.v2');
+      localStorage.removeItem('cloudladder.bestAltitude.v2');
     } catch (e) {
       /* ignore */
     }
@@ -1864,7 +1877,6 @@
     guide.step = 0;
     guide.ladder = null;
     guide.jump = null;
-    guide.float = null;
     guide.state = 'idle';
     guide.waitFor = 0;
     guide.lostFor = 0;
@@ -1895,40 +1907,6 @@
     return best;
   }
 
-  // Instead of snapping to a new spot, the ghost glides up to the next anchor
-  // when it somehow ends up behind the player.
-  function guideFloatAhead() {
-    let best = null;
-    let bestD = Infinity;
-    const targetY = player.y - 240;
-    for (const c of world.clouds) {
-      if (!c.anchor) continue;
-      if (c.y > player.y - 80 || c.y < player.y - 700) continue;
-      const d = Math.abs(c.y - targetY) + Math.abs(c.x + c.w / 2 - player.x) * 0.22;
-      if (d < bestD) {
-        bestD = d;
-        best = c;
-      }
-    }
-    if (!best) return false;
-    const x1 = best.x + best.w / 2;
-    guide.path = [];
-    guide.step = 0;
-    guide.ladder = null;
-    guide.jump = null;
-    guide.state = 'float';
-    guide.float = {
-      x0: guide.x,
-      y0: guide.y,
-      x1,
-      y1: best.y,
-      t: 0,
-      dur: clamp(Math.hypot(x1 - guide.x, best.y - guide.y) / 430, 0.3, 0.95),
-      to: best,
-    };
-    return true;
-  }
-
   function updateGuide(dt) {
     if (!guide.on) return;
     guide.phase += dt;
@@ -1955,46 +1933,29 @@
 
     const lead = player.y - guide.y; // positive when the ghost is above the player
 
-    // The ghost keeps a few seconds of lead. Instead of stopping abruptly it
-    // eases down as the player falls behind, then hovers completely once the
-    // gap gets too large, so the guide reads as "waiting for you".
-    const pace = clamp(1 - (lead - 150) / 190, 0.16, 1);
-
-    if (guide.state === 'float') {
-      const f = guide.float;
-      if (!f) {
-        guide.state = 'idle';
-        return;
-      }
-      f.t = Math.min(1, f.t + dt / f.dur);
-      const e = f.t * f.t * (3 - 2 * f.t);
-      guide.x = lerp(f.x0, f.x1, e);
-      guide.y = lerp(f.y0, f.y1, e);
-      guide.facing = f.x1 >= f.x0 ? 1 : -1;
-      if (f.t >= 1) {
-        guide.cloud = f.to;
-        guide.y = f.to.y;
-        guide.float = null;
-        guide.path = [];
-        guide.step = 0;
-        guide.state = 'walk';
-      }
-      return;
-    }
+    // The ghost owns a fixed lead band instead of racing off: full speed while
+    // it is close, easing down between 200 and 330px, and hovering once it
+    // holds the full distance. It never snaps to a new position.
+    const pace = clamp(1 - (lead - 200) / 130, 0.2, 1);
 
     if (guide.state === 'wait') {
       guide.waitFor += dt;
-      if (lead < 280 || guide.waitFor > 8) {
+      if (lead < 250) {
         guide.state = guide.path.length ? 'walk' : 'idle';
         guide.waitFor = 0;
       }
       return;
     }
 
-    // Wait only while standing on a cloud, so the ghost never freezes halfway
-    // up a ladder or in the middle of a hop. Its planned route is kept, so it
-    // resumes the moment the player catches up.
-    if ((guide.state === 'walk' || guide.state === 'idle') && lead > 400) {
+    // Hovering is allowed on clouds and ladders but never in the middle of a
+    // hop; the planned route is kept, so it resumes the moment the player
+    // closes the gap.
+    if (guide.state !== 'jump' && guide.state !== 'climb' && lead > 330) {
+      guide.state = 'wait';
+      guide.waitFor = 0;
+      return;
+    }
+    if (guide.state === 'climb' && lead > 330 && pace <= 0.2) {
       guide.state = 'wait';
       guide.waitFor = 0;
       return;
@@ -2007,12 +1968,6 @@
         guide.step = 0;
         guide.state = 'walk';
         guide.lostFor = 0;
-      } else if (lead < -60) {
-        guide.lostFor += dt;
-        if (guide.lostFor > 1.1) {
-          guide.lostFor = 0;
-          guideFloatAhead();
-        }
       } else {
         guide.state = 'idle';
       }
@@ -2124,12 +2079,41 @@
     guide.facing = dx >= 0 ? 1 : -1;
   }
 
+  function setGuideEnabled(on) {
+    if (on && !isLandscape()) return;
+    guide.on = on;
+    if (els.guideChip) els.guideChip.classList.toggle('hidden', !on);
+    try {
+      sessionStorage.setItem('cloudladder.help.v1', on ? '1' : '0');
+    } catch (e) {
+      /* session storage can be unavailable */
+    }
+    if (on) {
+      guideResetToPlayer();
+      showToast('辅助路线已开启 · 虚影只演示走法 · 不计纪录', 2600);
+    } else {
+      guide.trail.length = 0;
+      showToast('辅助路线已关闭 · 成绩重新计入', 2000);
+    }
+  }
+
   function activateGuide() {
-    if (guide.on || !isLandscape()) return;
+    setGuideEnabled(!guide.on);
+  }
+
+  function guidePersisted() {
+    try {
+      return sessionStorage.getItem('cloudladder.help.v1') === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function restoreGuideMode() {
+    if (!isLandscape()) return;
+    if (!guidePersisted()) return;
     guide.on = true;
     if (els.guideChip) els.guideChip.classList.remove('hidden');
-    guideResetToPlayer();
-    showToast('辅助路线已开启 · 虚影只演示走法 · 本局不计纪录', 2800);
   }
 
   function resetGuideForRun() {
@@ -2175,10 +2159,17 @@
   }
 
   function scrollSpeed() {
-    // A higher personal record slows the cloud sea at the same height, so each
-    // new run can keep pushing the record instead of hitting a hard ceiling.
-    const ease = clamp(1 - game.skyBestAltitude / 14000, 0.42, 1);
-    return 25 + 46 * ease * smoothstep(0, 5200, game.maxAltitude);
+    // Logistic curve between the floor and the ceiling. The historical best
+    // sets the scale: a higher record keeps the sea slower at the same height,
+    // while the (now higher) ceiling means a single run cannot outrun it.
+    const min = 24;
+    const max = 96;
+    // With no record yet the curve is anchored at ~112m so a fresh player is
+    // not dropped straight into the top speed.
+    const best = Math.max(900, game.skyBestAltitude);
+    const h = Math.max(0, game.maxAltitude);
+    const d = max - min;
+    return 2 * min - max + (2 * d) / (Math.exp(-h / best) + 1);
   }
 
   function updateCamera(dt) {
@@ -2318,6 +2309,7 @@
   initMute();
   refreshBestLabels();
   setupAttract();
+  restoreGuideMode();
   rafId = requestAnimationFrame(frame);
 
   /* ------------------------------------------------------------
