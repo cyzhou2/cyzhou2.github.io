@@ -190,6 +190,7 @@
     path: [],
     step: 0,
     jump: null,
+    float: null,
     trail: [],
     phase: 0,
     bob: 0,
@@ -421,6 +422,9 @@
     if (game.mode !== 'playing') return;
 
     if (code === 'KeyP' || code === 'Escape') {
+      // In help mode the "p" that ends the hidden cheat phrase must not open
+      // the pause menu.
+      if (guide.on && code === 'KeyP') return;
       pauseGame();
       return;
     }
@@ -1028,8 +1032,12 @@
 
   function ensureWorld() {
     if (!gen.lastAnchor) return;
+    // The ghost can travel well above the player, so generate a deeper buffer
+    // while help mode is on to keep its route from running into thin air.
+    const lead = guide.on ? 1200 : 350;
+    const guardMax = guide.on ? 420 : 200;
     let guard = 0;
-    while (gen.rowY > game.cameraY - 350 && guard < 200) {
+    while (gen.rowY > game.cameraY - lead && guard < guardMax) {
       generateRow();
       guard += 1;
     }
@@ -1856,6 +1864,7 @@
     guide.step = 0;
     guide.ladder = null;
     guide.jump = null;
+    guide.float = null;
     guide.state = 'idle';
     guide.waitFor = 0;
     guide.lostFor = 0;
@@ -1872,29 +1881,51 @@
     if (!guide.cloud) guide.cloud = world.clouds.find((c) => c.base) || world.clouds[0] || null;
   }
 
-  function guideTeleportAhead() {
+  function findSupportCloud(x, y) {
+    let best = null;
+    let bestDy = 10;
+    for (const c of world.clouds) {
+      if (x < c.x - 10 || x > c.x + c.w + 10) continue;
+      const dy = Math.abs(c.y - y);
+      if (dy < bestDy) {
+        bestDy = dy;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  // Instead of snapping to a new spot, the ghost glides up to the next anchor
+  // when it somehow ends up behind the player.
+  function guideFloatAhead() {
     let best = null;
     let bestD = Infinity;
+    const targetY = player.y - 240;
     for (const c of world.clouds) {
       if (!c.anchor) continue;
-      if (c.y > player.y - 60 || c.y < player.y - 460) continue;
-      const d = Math.abs(c.y - (player.y - 240));
+      if (c.y > player.y - 80 || c.y < player.y - 700) continue;
+      const d = Math.abs(c.y - targetY) + Math.abs(c.x + c.w / 2 - player.x) * 0.22;
       if (d < bestD) {
         bestD = d;
         best = c;
       }
     }
     if (!best) return false;
+    const x1 = best.x + best.w / 2;
     guide.path = [];
     guide.step = 0;
     guide.ladder = null;
     guide.jump = null;
-    guide.cloud = best;
-    guide.x = best.x + best.w / 2;
-    guide.y = best.y;
-    guide.state = 'walk';
-    guide.trail.length = 0;
-    sparkle(guide.x, guide.y - 20, 10, '#a9ecff');
+    guide.state = 'float';
+    guide.float = {
+      x0: guide.x,
+      y0: guide.y,
+      x1,
+      y1: best.y,
+      t: 0,
+      dur: clamp(Math.hypot(x1 - guide.x, best.y - guide.y) / 430, 0.3, 0.95),
+      to: best,
+    };
     return true;
   }
 
@@ -1908,10 +1939,14 @@
 
     if (!isLandscape()) return;
 
+    if (guide.cloud && !world.clouds.includes(guide.cloud)) {
+      guide.cloud = findSupportCloud(guide.x, guide.y);
+    }
     if (!guide.cloud) {
-      guide.cloud = world.clouds.find((c) =>
-        Math.abs(c.y - guide.y) < 8 && guide.x >= c.x - 8 && guide.x <= c.x + c.w + 8) || null;
+      guide.cloud = findSupportCloud(guide.x, guide.y);
       if (!guide.cloud) {
+        // Drift down until a cloud is under the ghost again.
+        guide.state = 'idle';
         guide.y += 120 * dt;
         return;
       }
@@ -1920,21 +1955,48 @@
 
     const lead = player.y - guide.y; // positive when the ghost is above the player
 
-    if (guide.state !== 'wait' && guide.state !== 'idle' && lead > 320) {
-      guide.state = 'wait';
-      guide.waitFor = 0;
-      guide.path = [];
-      guide.step = 0;
-      guide.ladder = null;
-      guide.jump = null;
+    // The ghost keeps a few seconds of lead. Instead of stopping abruptly it
+    // eases down as the player falls behind, then hovers completely once the
+    // gap gets too large, so the guide reads as "waiting for you".
+    const pace = clamp(1 - (lead - 150) / 190, 0.16, 1);
+
+    if (guide.state === 'float') {
+      const f = guide.float;
+      if (!f) {
+        guide.state = 'idle';
+        return;
+      }
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const e = f.t * f.t * (3 - 2 * f.t);
+      guide.x = lerp(f.x0, f.x1, e);
+      guide.y = lerp(f.y0, f.y1, e);
+      guide.facing = f.x1 >= f.x0 ? 1 : -1;
+      if (f.t >= 1) {
+        guide.cloud = f.to;
+        guide.y = f.to.y;
+        guide.float = null;
+        guide.path = [];
+        guide.step = 0;
+        guide.state = 'walk';
+      }
+      return;
     }
 
     if (guide.state === 'wait') {
       guide.waitFor += dt;
-      if (guide.waitFor > 3.2 || lead < 210) {
-        guide.state = 'idle';
+      if (lead < 280 || guide.waitFor > 8) {
+        guide.state = guide.path.length ? 'walk' : 'idle';
         guide.waitFor = 0;
       }
+      return;
+    }
+
+    // Wait only while standing on a cloud, so the ghost never freezes halfway
+    // up a ladder or in the middle of a hop. Its planned route is kept, so it
+    // resumes the moment the player catches up.
+    if ((guide.state === 'walk' || guide.state === 'idle') && lead > 400) {
+      guide.state = 'wait';
+      guide.waitFor = 0;
       return;
     }
 
@@ -1945,11 +2007,11 @@
         guide.step = 0;
         guide.state = 'walk';
         guide.lostFor = 0;
-      } else if (lead < -30) {
+      } else if (lead < -60) {
         guide.lostFor += dt;
-        if (guide.lostFor > 1.5) {
+        if (guide.lostFor > 1.1) {
           guide.lostFor = 0;
-          guideTeleportAhead();
+          guideFloatAhead();
         }
       } else {
         guide.state = 'idle';
@@ -1977,7 +2039,9 @@
         return;
       }
       guide.x = ladder.x;
-      guide.y -= 168 * dt;
+      // Finish the current ladder quickly if the player is far behind, then
+      // hover at the top instead of freezing mid-climb.
+      guide.y -= 168 * (lead > 400 ? 1 : Math.max(0.3, pace)) * dt;
       guide.facing = 1;
       if (guide.y <= ladder.top + 0.5) {
         guide.y = ladder.top;
@@ -2055,7 +2119,7 @@
       }
       return;
     }
-    const speed = 232;
+    const speed = 244 * Math.max(0.22, pace);
     guide.x += Math.sign(dx) * Math.min(speed * dt, Math.abs(dx));
     guide.facing = dx >= 0 ? 1 : -1;
   }
@@ -2111,7 +2175,10 @@
   }
 
   function scrollSpeed() {
-    return 25 + 46 * smoothstep(0, 5200, game.maxAltitude);
+    // A higher personal record slows the cloud sea at the same height, so each
+    // new run can keep pushing the record instead of hitting a hard ceiling.
+    const ease = clamp(1 - game.skyBestAltitude / 14000, 0.42, 1);
+    return 25 + 46 * ease * smoothstep(0, 5200, game.maxAltitude);
   }
 
   function updateCamera(dt) {
@@ -3287,7 +3354,7 @@
       if (!p) continue;
       const sy = p.y - game.cameraY;
       if (sy < -90 || sy > H + 90) continue;
-      guideGhostBody(p.x, sy, p.facing, 0.055, 0.94);
+      guideGhostBody(p.x, sy, p.facing, 0.07, 0.94);
     }
 
     const sy = guide.y - game.cameraY;
@@ -3301,7 +3368,7 @@
     ctx.arc(guide.x, sy + 2, 34, 0, TAU);
     ctx.fill();
 
-    guideGhostBody(guide.x, sy + guide.bob, guide.facing, 0.6, 1);
+    guideGhostBody(guide.x, sy + guide.bob, guide.facing, 0.7, 1);
 
     if (guide.state === 'wait') {
       ctx.save();
@@ -3392,6 +3459,7 @@
         cameraY: game.cameraY,
         elapsed: game.elapsed,
         bestAltitude: game.bestAltitude,
+        speed: scrollSpeed(),
         heightProgress: heightProgress(),
         daylight: dayInfo().daylight,
         darkness: dayInfo().darkness,
