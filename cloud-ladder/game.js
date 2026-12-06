@@ -39,6 +39,7 @@
     joystick: $('joystick'),
     joystickKnob: $('joystickKnob'),
     touch: $('touch'),
+    guideChip: $('guideChip'),
   };
 
   const TAU = Math.PI * 2;
@@ -173,6 +174,27 @@
     centerX: 0,
     centerY: 0,
     radius: 1,
+  };
+
+  // Hidden landscape-only help mode. A translucent ghost runs the intended
+  // route a little ahead of the player. Runs finished in this mode never
+  // touch the saved records.
+  const guide = {
+    on: false,
+    x: 0,
+    y: 0,
+    facing: 1,
+    state: 'idle', // idle | walk | climb | jump | wait
+    cloud: null,
+    ladder: null,
+    path: [],
+    step: 0,
+    jump: null,
+    trail: [],
+    phase: 0,
+    bob: 0,
+    waitFor: 0,
+    lostFor: 0,
   };
 
   const skyStars = [];
@@ -364,6 +386,8 @@
     resetJoystickVisual();
   }
 
+  const cheatBuffer = [];
+
   function keyDown(e) {
     const code = e.code;
     const blocked = [
@@ -372,6 +396,13 @@
     ];
     if (blocked.includes(code)) e.preventDefault();
     if (e.repeat) return;
+
+    // Hidden landscape cheat code. It is intentionally never shown in the UI.
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.length === 1) {
+      cheatBuffer.push(e.key.toLowerCase());
+      while (cheatBuffer.length > 4) cheatBuffer.shift();
+      if (cheatBuffer.join('') === 'help') activateGuide();
+    }
 
     audio.ensure();
 
@@ -481,10 +512,13 @@
       input.right = false;
     }
 
-    // While walking, a shallow upward diagonal must not fire a jump. Only an
-    // upward push steeper than about 45 degrees counts as jump intent, so the
-    // player can still hold left/right to jump across a gap.
-    const jumpIntent = input.joyY < -0.4 && absY > absX * 0.92;
+    // While walking, a shallow upward diagonal must not fire a jump.
+    // Touch screens have no space bar, so there the wedge is wider: dragging
+    // sideways and then pulling up (from about 30 degrees) also jumps, which
+    // keeps gap hops possible while still moving.
+    const touchUi = isTouchUi();
+    const wedge = touchUi ? 0.55 : 0.92;
+    const jumpIntent = input.joyY < -0.4 && absY > absX * wedge;
     if (game.mode === 'playing' && jumpIntent && !joystick.wasJump && !player.climbing) {
       input.jumpPressed = true;
     }
@@ -1184,6 +1218,7 @@
     els.gameoverScreen.classList.add('hidden');
     els.pauseScreen.classList.add('hidden');
     showToast('云海正在下沉 · 向上', 1700);
+    resetGuideForRun();
   }
 
   function pauseGame() {
@@ -1211,7 +1246,10 @@
     game.shake = Math.max(game.shake, 13);
     game.flash = 0.5;
 
-    if (game.score > game.best) {
+    if (guide.on) {
+      // Cheat runs never touch the records and never claim a new best.
+      els.recordTag.classList.add('hidden');
+    } else if (game.score > game.best) {
       game.best = game.score;
       saveBest(game.best);
       els.recordTag.classList.remove('hidden');
@@ -1219,7 +1257,7 @@
       els.recordTag.classList.add('hidden');
     }
 
-    if (game.maxAltitude > game.bestAltitude) {
+    if (!guide.on && game.maxAltitude > game.bestAltitude) {
       game.bestAltitude = game.maxAltitude;
       saveBestAltitude(game.bestAltitude);
     }
@@ -1272,7 +1310,12 @@
     const ground = player.ground;
     if (player.grounded && ground && ground.bridge && !ground.anchor) {
       game.bridgeHintShown = true;
-      showToast('前方断口 · 按住方向 + 空格跳过去', 2200);
+      showToast(
+        isTouchUi()
+          ? '前方断口 · 拖住方向再往上拖跳过'
+          : '前方断口 · 按住方向 + 空格跳过去',
+        2200,
+      );
     }
   }
 
@@ -1682,6 +1725,355 @@
   }
 
   /* ------------------------------------------------------------
+     hidden guide ghost (landscape help mode)
+     ------------------------------------------------------------ */
+  function isLandscape() {
+    return W > H + 40;
+  }
+
+  function isTouchUi() {
+    return window.matchMedia('(hover: none), (pointer: coarse), (max-width: 860px)').matches;
+  }
+
+  function laddersFromCloud(cloud) {
+    const out = [];
+    if (!cloud) return out;
+    for (const l of world.ladders) {
+      if (Math.abs(l.bottom - cloud.y) > 4) continue;
+      if (l.x < cloud.x - 8 || l.x > cloud.x + cloud.w + 8) continue;
+      if (l.top > l.bottom - 12) continue;
+      out.push(l);
+    }
+    return out;
+  }
+
+  function cloudAtTop(ladder) {
+    for (const c of world.clouds) {
+      if (Math.abs(c.y - ladder.top) > 4) continue;
+      if (ladder.x < c.x - 4 || ladder.x > c.x + c.w + 4) continue;
+      return c;
+    }
+    return null;
+  }
+
+  function jumpTargets(cloud) {
+    const out = [];
+    for (const c of world.clouds) {
+      if (c === cloud) continue;
+      if (c.y > cloud.y + 6 || c.y < cloud.y - 20) continue;
+      const gap = c.x > cloud.x + cloud.w
+        ? c.x - (cloud.x + cloud.w)
+        : cloud.x - (c.x + c.w);
+      if (gap <= 4 || gap > 94) continue;
+      out.push({ cloud: c, gap });
+    }
+    return out;
+  }
+
+  // Dijkstra over clouds: ladders are the cheapest edges, a short hop to a
+  // neighbouring cloud is the fallback. The goal is the highest anchor cloud
+  // that is cheap to reach, because anchors always continue upward.
+  function planGuideRoute(start) {
+    if (!start) return [];
+    const nodes = world.clouds.filter((c) => c.y > start.y - 1500 && c.y < start.y + 80);
+    const index = new Map();
+    for (let i = 0; i < nodes.length; i++) index.set(nodes[i], i);
+    if (!index.has(start)) return [];
+
+    const n = nodes.length;
+    const dist = new Array(n).fill(Infinity);
+    const prev = new Array(n).fill(-1);
+    const prevEdge = new Array(n).fill(null);
+    const done = new Array(n).fill(false);
+    dist[index.get(start)] = 0;
+
+    for (let k = 0; k < n; k++) {
+      let u = -1;
+      let best = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (!done[i] && dist[i] < best) {
+          best = dist[i];
+          u = i;
+        }
+      }
+      if (u < 0) break;
+      done[u] = true;
+      const cloud = nodes[u];
+
+      for (const ladder of laddersFromCloud(cloud)) {
+        const to = cloudAtTop(ladder);
+        if (!to || !index.has(to)) continue;
+        const v = index.get(to);
+        const cost = (ladder.bottom - ladder.top) / 240 + 0.2;
+        if (dist[u] + cost < dist[v]) {
+          dist[v] = dist[u] + cost;
+          prev[v] = u;
+          prevEdge[v] = { type: 'ladder', ladder, from: cloud, to };
+        }
+      }
+
+      for (const nb of jumpTargets(cloud)) {
+        if (!index.has(nb.cloud)) continue;
+        const v = index.get(nb.cloud);
+        const cost = 0.85 + nb.gap / 300;
+        if (dist[u] + cost < dist[v]) {
+          dist[v] = dist[u] + cost;
+          prev[v] = u;
+          prevEdge[v] = { type: 'jump', from: cloud, to: nb.cloud, gap: nb.gap };
+        }
+      }
+    }
+
+    let goal = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < n; i++) {
+      const c = nodes[i];
+      if (!c.anchor) continue;
+      if (c.y > start.y - 12) continue;
+      if (!Number.isFinite(dist[i])) continue;
+      const score = dist[i] + Math.abs(c.y - start.y) / 820;
+      if (score < bestScore) {
+        bestScore = score;
+        goal = i;
+      }
+    }
+    if (goal < 0) return [];
+
+    const steps = [];
+    let cur = goal;
+    let guard = 0;
+    while (cur >= 0 && prevEdge[cur] && guard++ < 40) {
+      steps.push(prevEdge[cur]);
+      cur = prev[cur];
+    }
+    steps.reverse();
+    return steps;
+  }
+
+  function guideResetToPlayer() {
+    guide.trail.length = 0;
+    guide.path = [];
+    guide.step = 0;
+    guide.ladder = null;
+    guide.jump = null;
+    guide.state = 'idle';
+    guide.waitFor = 0;
+    guide.lostFor = 0;
+    guide.phase = 0;
+    guide.x = player.x;
+    guide.y = player.y;
+    guide.facing = 1;
+    guide.cloud = null;
+    for (const c of world.clouds) {
+      if (Math.abs(c.y - player.y) > 6) continue;
+      if (player.x < c.x - 6 || player.x > c.x + c.w + 6) continue;
+      guide.cloud = c;
+    }
+    if (!guide.cloud) guide.cloud = world.clouds.find((c) => c.base) || world.clouds[0] || null;
+  }
+
+  function guideTeleportAhead() {
+    let best = null;
+    let bestD = Infinity;
+    for (const c of world.clouds) {
+      if (!c.anchor) continue;
+      if (c.y > player.y - 60 || c.y < player.y - 460) continue;
+      const d = Math.abs(c.y - (player.y - 240));
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    if (!best) return false;
+    guide.path = [];
+    guide.step = 0;
+    guide.ladder = null;
+    guide.jump = null;
+    guide.cloud = best;
+    guide.x = best.x + best.w / 2;
+    guide.y = best.y;
+    guide.state = 'walk';
+    guide.trail.length = 0;
+    sparkle(guide.x, guide.y - 20, 10, '#a9ecff');
+    return true;
+  }
+
+  function updateGuide(dt) {
+    if (!guide.on) return;
+    guide.phase += dt;
+    guide.bob = Math.sin(guide.phase * 2.6) * 2.4;
+
+    guide.trail.unshift({ x: guide.x, y: guide.y, facing: guide.facing });
+    if (guide.trail.length > 30) guide.trail.pop();
+
+    if (!isLandscape()) return;
+
+    if (!guide.cloud) {
+      guide.cloud = world.clouds.find((c) =>
+        Math.abs(c.y - guide.y) < 8 && guide.x >= c.x - 8 && guide.x <= c.x + c.w + 8) || null;
+      if (!guide.cloud) {
+        guide.y += 120 * dt;
+        return;
+      }
+      guide.y = guide.cloud.y;
+    }
+
+    const lead = player.y - guide.y; // positive when the ghost is above the player
+
+    if (guide.state !== 'wait' && guide.state !== 'idle' && lead > 320) {
+      guide.state = 'wait';
+      guide.waitFor = 0;
+      guide.path = [];
+      guide.step = 0;
+      guide.ladder = null;
+      guide.jump = null;
+    }
+
+    if (guide.state === 'wait') {
+      guide.waitFor += dt;
+      if (guide.waitFor > 3.2 || lead < 210) {
+        guide.state = 'idle';
+        guide.waitFor = 0;
+      }
+      return;
+    }
+
+    if (!guide.path.length) {
+      const steps = planGuideRoute(guide.cloud);
+      if (steps.length) {
+        guide.path = steps;
+        guide.step = 0;
+        guide.state = 'walk';
+        guide.lostFor = 0;
+      } else if (lead < -30) {
+        guide.lostFor += dt;
+        if (guide.lostFor > 1.5) {
+          guide.lostFor = 0;
+          guideTeleportAhead();
+        }
+      } else {
+        guide.state = 'idle';
+      }
+      return;
+    }
+
+    const step = guide.path[guide.step];
+    if (!step) {
+      guide.path = [];
+      guide.state = 'idle';
+      return;
+    }
+    if (step.from !== guide.cloud) {
+      guide.path = [];
+      guide.step = 0;
+      guide.state = 'idle';
+      return;
+    }
+
+    if (guide.state === 'climb') {
+      const ladder = guide.ladder;
+      if (!ladder) {
+        guide.state = 'walk';
+        return;
+      }
+      guide.x = ladder.x;
+      guide.y -= 168 * dt;
+      guide.facing = 1;
+      if (guide.y <= ladder.top + 0.5) {
+        guide.y = ladder.top;
+        guide.cloud = step.to;
+        guide.ladder = null;
+        guide.step += 1;
+        guide.state = 'walk';
+        if (guide.step >= guide.path.length) {
+          guide.path = [];
+          guide.step = 0;
+          guide.state = 'idle';
+        }
+      }
+      return;
+    }
+
+    if (guide.state === 'jump') {
+      const j = guide.jump;
+      if (!j) {
+        guide.state = 'walk';
+        return;
+      }
+      j.t += dt;
+      const t = clamp(j.t / j.dur, 0, 1);
+      guide.x = lerp(j.x0, j.x1, t);
+      guide.y = lerp(j.y0, j.y1, t) - Math.sin(Math.PI * t) * j.arc;
+      guide.facing = j.x1 >= j.x0 ? 1 : -1;
+      if (t >= 1) {
+        guide.cloud = step.to;
+        guide.x = j.x1;
+        guide.y = step.to.y;
+        guide.jump = null;
+        guide.step += 1;
+        guide.state = 'walk';
+        if (guide.step >= guide.path.length) {
+          guide.path = [];
+          guide.step = 0;
+          guide.state = 'idle';
+        }
+      }
+      return;
+    }
+
+    let targetX;
+    if (step.type === 'ladder') {
+      targetX = step.ladder.x;
+    } else {
+      const toMid = step.to.x + step.to.w / 2;
+      const fromMid = guide.cloud.x + guide.cloud.w / 2;
+      targetX = toMid >= fromMid
+        ? guide.cloud.x + guide.cloud.w - 12
+        : guide.cloud.x + 12;
+    }
+
+    const dx = targetX - guide.x;
+    if (Math.abs(dx) < 3) {
+      guide.x = targetX;
+      if (step.type === 'ladder') {
+        guide.state = 'climb';
+        guide.ladder = step.ladder;
+        guide.x = step.ladder.x;
+      } else {
+        const x1 = step.to.x + step.to.w / 2;
+        const dist = Math.hypot(x1 - guide.x, step.to.y - guide.y);
+        guide.state = 'jump';
+        guide.jump = {
+          x0: guide.x,
+          y0: guide.y,
+          x1,
+          y1: step.to.y,
+          t: 0,
+          dur: clamp(dist / 300, 0.3, 0.58),
+          arc: 30 + Math.abs(x1 - guide.x) * 0.12,
+        };
+      }
+      return;
+    }
+    const speed = 232;
+    guide.x += Math.sign(dx) * Math.min(speed * dt, Math.abs(dx));
+    guide.facing = dx >= 0 ? 1 : -1;
+  }
+
+  function activateGuide() {
+    if (guide.on || !isLandscape()) return;
+    guide.on = true;
+    if (els.guideChip) els.guideChip.classList.remove('hidden');
+    guideResetToPlayer();
+    showToast('辅助路线已开启 · 虚影只演示走法 · 本局不计纪录', 2800);
+  }
+
+  function resetGuideForRun() {
+    if (!guide.on) return;
+    guideResetToPlayer();
+  }
+
+  /* ------------------------------------------------------------
      update
      ------------------------------------------------------------ */
   function updateParticles(dt) {
@@ -1753,6 +2145,7 @@
       game.elapsed += dt;
       updatePlayer(dt);
       input.jumpPressed = false;
+      updateGuide(dt);
       maybeShowBridgeHint();
       collectItems();
       updatePowerups(dt);
@@ -2205,6 +2598,7 @@
     drawStars();
     drawItems();
     drawPowerupAuras();
+    drawGuide();
     drawScarf();
     drawPlayer();
     drawParticles();
@@ -2838,6 +3232,91 @@
     ctx.restore();
   }
 
+  function guideGhostBody(x, y, facing, alpha, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(facing * scale, scale);
+    ctx.globalAlpha = alpha;
+    const fill = 'rgba(168, 240, 255, 1)';
+    ctx.shadowColor = 'rgba(150, 235, 255, 0.8)';
+    ctx.shadowBlur = 15;
+
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = 4.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-3.2, -12);
+    ctx.lineTo(-3.4, -2.5);
+    ctx.moveTo(3.2, -12);
+    ctx.lineTo(3.4, -1.5);
+    ctx.stroke();
+
+    ctx.fillStyle = fill;
+    roundedRectPath(ctx, -9.2, -29.5, 18.4, 18, 6.2);
+    ctx.fill();
+
+    ctx.strokeStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(-7, -26);
+    ctx.lineTo(-10.5, -18);
+    ctx.moveTo(7, -26);
+    ctx.lineTo(10.5, -18);
+    ctx.stroke();
+
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(0, -39.5, 10.6, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -39.5, 10.9, Math.PI * 1.01, Math.PI * 1.99);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -51.7, 2.9, 0, TAU);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawGuide() {
+    if (!guide.on || !isLandscape()) return;
+    if (game.mode !== 'playing' && game.mode !== 'paused' && game.mode !== 'over') return;
+
+    for (let i = 24; i >= 6; i -= 6) {
+      const p = guide.trail[i];
+      if (!p) continue;
+      const sy = p.y - game.cameraY;
+      if (sy < -90 || sy > H + 90) continue;
+      guideGhostBody(p.x, sy, p.facing, 0.055, 0.94);
+    }
+
+    const sy = guide.y - game.cameraY;
+    if (sy < -110 || sy > H + 90) return;
+
+    const glow = ctx.createRadialGradient(guide.x, sy + 2, 2, guide.x, sy + 2, 34);
+    glow.addColorStop(0, 'rgba(150,240,255,0.16)');
+    glow.addColorStop(1, 'rgba(150,240,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(guide.x, sy + 2, 34, 0, TAU);
+    ctx.fill();
+
+    guideGhostBody(guide.x, sy + guide.bob, guide.facing, 0.6, 1);
+
+    if (guide.state === 'wait') {
+      ctx.save();
+      ctx.globalAlpha = 0.4 + Math.sin(guide.phase * 4) * 0.16;
+      ctx.strokeStyle = 'rgba(170,245,255,0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(guide.x - 6, sy + 12);
+      ctx.lineTo(guide.x, sy + 18);
+      ctx.lineTo(guide.x + 6, sy + 12);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   /* ------------------------------------------------------------
      particles + foreground motes
      ------------------------------------------------------------ */
@@ -2949,9 +3428,19 @@
           joyX: input.joyX,
           joyY: input.joyY,
         },
+        guide: {
+          on: guide.on,
+          state: guide.state,
+          x: guide.x,
+          y: guide.y,
+          step: guide.step,
+          path: guide.path.length,
+          cloudY: guide.cloud ? guide.cloud.y : null,
+        },
       };
     },
     start: startGame,
+    landscape: isLandscape,
   };
 
   // __END__
