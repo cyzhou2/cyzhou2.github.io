@@ -197,6 +197,20 @@ body {
   display: none;
 }
 
+.storage-warn {
+  padding: 3px 9px 4px;
+  border: 1px solid rgba(255, 176, 118, 0.34);
+  border-radius: 999px;
+  background: rgba(70, 38, 20, 0.4);
+  color: #ffb27a;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.storage-warn.hidden {
+  display: none;
+}
+
 .pw-icon {
   width: 18px;
   height: 18px;
@@ -764,7 +778,7 @@ h2 {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin: 20px 0 24px;
 }
@@ -966,6 +980,7 @@ body.is-playing .touch {
   }
 
   .stats {
+    grid-template-columns: repeat(2, 1fr);
     margin: 16px 0 20px;
   }
 
@@ -1128,6 +1143,7 @@ body.is-playing .touch {
   }
 
   .stats {
+    grid-template-columns: repeat(4, 1fr);
     margin: 10px 0 12px;
   }
 

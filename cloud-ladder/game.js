@@ -17,6 +17,7 @@
     finalScore: $('finalScore'),
     finalAlt: $('finalAlt'),
     finalStars: $('finalStars'),
+    finalStarRate: $('finalStarRate'),
     finalTime: $('finalTime'),
     overBest: $('overBest'),
     recordTag: $('recordTag'),
@@ -40,6 +41,8 @@
     joystickKnob: $('joystickKnob'),
     touch: $('touch'),
     guideChip: $('guideChip'),
+    storageWarn: $('storageWarn'),
+    storageWarnOver: $('storageWarnOver'),
   };
 
   const TAU = Math.PI * 2;
@@ -58,6 +61,69 @@
     return target;
   };
   const formatScore = (n) => Math.round(n).toLocaleString('en-US');
+
+  /* ------------------------------------------------------------
+     local storage
+     Records live in this browser only. Everything goes through this
+     wrapper so a blocked / missing localStorage never throws, and so
+     the UI can tell the player when scores cannot be kept.
+     ------------------------------------------------------------ */
+  const store = (() => {
+    const probeKey = 'cloudladder.probe.v1';
+    let available = false;
+    let reason = 'blocked';
+    try {
+      localStorage.setItem(probeKey, '1');
+      const back = localStorage.getItem(probeKey);
+      localStorage.removeItem(probeKey);
+      if (back !== '1') throw new Error('readback');
+      available = true;
+      reason = 'ok';
+    } catch (e) {
+      available = false;
+      reason = (e && e.name) || 'blocked';
+    }
+
+    // Ask the browser not to evict this origin's data on its own.
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
+    } catch (e) {
+      /* ignore */
+    }
+
+    return {
+      get available() { return available; },
+      get reason() { return reason; },
+      get(key, fallback) {
+        if (!available) return fallback;
+        try {
+          const v = localStorage.getItem(key);
+          return v == null ? fallback : v;
+        } catch (e) {
+          return fallback;
+        }
+      },
+      set(key, value) {
+        if (!available) return false;
+        try {
+          localStorage.setItem(key, String(value));
+          return true;
+        } catch (e) {
+          return false;
+        }
+      },
+      remove(key) {
+        if (!available) return;
+        try {
+          localStorage.removeItem(key);
+        } catch (e) {
+          /* ignore */
+        }
+      },
+    };
+  })();
 
   let W = 0;
   let H = 0;
@@ -123,6 +189,8 @@
     hintFaded: false,
     magnetTime: 0,
     featherTime: 0,
+    starTotal: 0,
+    starLedger: [],
   };
 
   const player = {
@@ -643,6 +711,8 @@
     game.hintFaded = false;
     game.magnetTime = 0;
     game.featherTime = 0;
+    game.starTotal = 0;
+    game.starLedger.length = 0;
 
     gen.seed = Math.random() * 1e9;
     gen.rows = 0;
@@ -918,7 +988,7 @@
     const gapX = best.side === 1
       ? (bridgeCloud.x + bridgeCloud.w + landingCloud.x) / 2
       : (landingCloud.x + landingCloud.w + bridgeCloud.x) / 2;
-    world.stars.push(makeStar(gapX, rowY - rand(23, 35)));
+    world.stars.push(makeStar(gapX, rowY - rand(23, 35), rowY));
     maybeSpawnItem(landingCloud, []);
 
     gen.lastRowClouds = [bridgeCloud, landingCloud];
@@ -997,6 +1067,7 @@
       world.stars.push(makeStar(
         cloud.x + w * rand(0.28, 0.72),
         rowY - rand(28, 42),
+        rowY,
       ));
     }
 
@@ -1009,6 +1080,7 @@
         world.stars.push(makeStar(
           extra.x + extra.w * rand(0.32, 0.68),
           extra.y - rand(26, 38),
+          extra.y,
         ));
       }
     }
@@ -1030,7 +1102,39 @@
     gen.rows += 1;
   }
 
-  function makeStar(x, y) {
+  /* ------------------------------------------------------------
+     star ledger (per-run collection rate)
+     ------------------------------------------------------------ */
+  // A star belongs to the row it floats over. The denominator of the run's
+  // collection rate is every star whose row is at or below the highest row the
+  // player reached; stars above that never count.
+  function noteStarSpawn(levelY) {
+    if (-levelY <= game.maxAltitude + 1) {
+      game.starTotal += 1;
+    } else {
+      game.starLedger.push(levelY);
+    }
+  }
+
+  function updateStarLedger() {
+    if (!game.starLedger.length) return;
+    const limit = game.maxAltitude + 1;
+    for (let i = game.starLedger.length - 1; i >= 0; i--) {
+      if (-game.starLedger[i] <= limit) {
+        game.starTotal += 1;
+        game.starLedger.splice(i, 1);
+      }
+    }
+  }
+
+  function starRateText() {
+    if (game.starTotal <= 0) return '/';
+    const pct = clamp((game.starsCollected / game.starTotal) * 100, 0, 100);
+    return Math.round(pct) + '%';
+  }
+
+  function makeStar(x, y, levelY) {
+    noteStarSpawn(levelY == null ? y : levelY);
     return {
       x,
       y,
@@ -1144,50 +1248,30 @@
      game flow
      ------------------------------------------------------------ */
   function loadBest() {
-    try {
-      const v = parseInt(localStorage.getItem('cloudladder.best.v3') || '0', 10);
-      return Number.isFinite(v) ? v : 0;
-    } catch (e) {
-      return 0;
-    }
+    const v = parseInt(store.get('cloudladder.best.v3', '0'), 10);
+    return Number.isFinite(v) ? v : 0;
   }
 
   function saveBest(v) {
-    try {
-      localStorage.setItem('cloudladder.best.v3', String(v));
-    } catch (e) {
-      /* storage can be unavailable in private mode */
-    }
+    store.set('cloudladder.best.v3', v);
   }
 
   function loadBestAltitude() {
-    try {
-      const v = parseFloat(localStorage.getItem('cloudladder.bestAltitude.v3') || '0');
-      return Number.isFinite(v) ? Math.max(0, v) : 0;
-    } catch (e) {
-      return 0;
-    }
+    const v = parseFloat(store.get('cloudladder.bestAltitude.v3', '0'));
+    return Number.isFinite(v) ? Math.max(0, v) : 0;
   }
 
   function saveBestAltitude(v) {
-    try {
-      localStorage.setItem('cloudladder.bestAltitude.v3', String(Math.round(v)));
-    } catch (e) {
-      /* ignore */
-    }
+    store.set('cloudladder.bestAltitude.v3', Math.round(v));
   }
 
   // Bumping the storage version clears every older record on every device, as
   // requested. The v3 keys start empty.
   function clearLegacyRecords() {
-    try {
-      localStorage.removeItem('cloudladder.best.v1');
-      localStorage.removeItem('cloudladder.bestAltitude.v1');
-      localStorage.removeItem('cloudladder.best.v2');
-      localStorage.removeItem('cloudladder.bestAltitude.v2');
-    } catch (e) {
-      /* ignore */
-    }
+    store.remove('cloudladder.best.v1');
+    store.remove('cloudladder.bestAltitude.v1');
+    store.remove('cloudladder.best.v2');
+    store.remove('cloudladder.bestAltitude.v2');
   }
 
   clearLegacyRecords();
@@ -1198,6 +1282,12 @@
   function refreshBestLabels() {
     els.startBest.textContent = formatScore(game.best);
     els.overBest.textContent = formatScore(game.best);
+  }
+
+  function applyStorageState() {
+    if (store.available) return;
+    if (els.storageWarn) els.storageWarn.classList.remove('hidden');
+    if (els.storageWarnOver) els.storageWarnOver.classList.remove('hidden');
   }
 
   function showHud(show) {
@@ -1286,6 +1376,10 @@
     els.finalScore.textContent = formatScore(game.score);
     els.finalAlt.textContent = formatScore(Math.floor(game.maxAltitude / 8)) + ' m';
     els.finalStars.textContent = String(game.starsCollected);
+    els.finalStarRate.textContent = starRateText();
+    els.finalStarRate.title = game.starTotal > 0
+      ? '采到 ' + game.starsCollected + ' / 本局到达高度内共 ' + game.starTotal + ' 颗'
+      : '本局到达的高度内没有星星';
     els.finalTime.textContent = game.elapsed.toFixed(1) + 's';
     refreshBestLabels();
 
@@ -1321,6 +1415,7 @@
     if (player.y < 0) {
       game.maxAltitude = Math.max(game.maxAltitude, -player.y);
     }
+    updateStarLedger();
     game.meters = Math.floor(game.maxAltitude / 8);
     game.score = game.meters + game.starsCollected * 20;
     updateHud(false);
@@ -2256,21 +2351,11 @@
     audio.setMuted(muted);
     els.muteBtn.classList.toggle('muted', muted);
     els.muteBtn.setAttribute('aria-label', muted ? '开启声音' : '静音');
-    try {
-      localStorage.setItem('cloudladder.muted.v1', muted ? '1' : '0');
-    } catch (e) {
-      /* ignore */
-    }
+    store.set('cloudladder.muted.v1', muted ? '1' : '0');
   }
 
   function initMute() {
-    let muted = false;
-    try {
-      muted = localStorage.getItem('cloudladder.muted.v1') === '1';
-    } catch (e) {
-      /* ignore */
-    }
-    setMuted(muted);
+    setMuted(store.get('cloudladder.muted.v1', '0') === '1');
   }
 
   function bindUi() {
@@ -2308,6 +2393,7 @@
   bindTouchControls();
   initMute();
   refreshBestLabels();
+  applyStorageState();
   setupAttract();
   restoreGuideMode();
   rafId = requestAnimationFrame(frame);
@@ -3447,11 +3533,14 @@
         score: game.score,
         meters: game.meters,
         stars: game.starsCollected,
+        starTotal: game.starTotal,
+        starRate: starRateText(),
         itemsCollected: game.itemsCollected,
         cameraY: game.cameraY,
         elapsed: game.elapsed,
         bestAltitude: game.bestAltitude,
         speed: scrollSpeed(),
+        storage: { available: store.available, reason: store.reason },
         heightProgress: heightProgress(),
         daylight: dayInfo().daylight,
         darkness: dayInfo().darkness,
