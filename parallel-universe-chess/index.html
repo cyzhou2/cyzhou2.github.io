@@ -1,15 +1,17 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-board-theme="wood" data-size="m">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080a14">
+  <meta name="theme-color" content="#120d0a">
   <title>平行宇宙棋 · Parallel Universes Chess</title>
-  <link rel="stylesheet" href="css/style.css?v=1.1.0">
+  <link rel="stylesheet" href="css/style.css?v=1.2.1">
 </head>
 <body>
   <div class="starfield" aria-hidden="true"></div>
   <div class="aurora" aria-hidden="true"></div>
+  <canvas id="ambientCanvas" class="ambient-canvas" aria-hidden="true"></canvas>
+  <div class="bg-grain" aria-hidden="true"></div>
 
   <header class="site-header">
     <div class="brand">
@@ -54,6 +56,11 @@
                     <feGaussianBlur stdDeviation="0.12" result="blur"/>
                     <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
                   </filter>
+                  <marker id="twinArrow" viewBox="0 0 10 10" refX="9" refY="5"
+                          markerWidth="0.46" markerHeight="0.46" orient="auto"
+                          markerUnits="userSpaceOnUse">
+                    <path class="twin-arrow-head" d="M0 0 L10 5 L0 10 z"/>
+                  </marker>
                 </defs>
                 <g id="linkLayer"></g>
                 <g id="pathLayer"></g>
@@ -79,6 +86,7 @@
         </div>
         <div class="status-text" id="statusText">选择任意一半的棋子，它的平行自我会一起行动。</div>
         <div class="strip-actions">
+          <button id="menuBtn" class="mini-btn" type="button" title="暂停、阅读棋谱、认输">菜单</button>
           <button id="flipBtn" class="mini-btn" type="button" title="棋盘旋转 180°（只改变视角）">翻转 180°</button>
           <button id="undoBtn" class="mini-btn" type="button" title="悔棋">悔棋</button>
         </div>
@@ -170,7 +178,7 @@
           <button id="flipBtn2" class="secondary-btn" type="button">翻转棋盘</button>
           <button id="rulesBtn2" class="secondary-btn" type="button">规则说明</button>
         </div>
-        <div class="version-note">规则 v1.1 · 含王车易位 / 过路兵 · 吃一子双生同灭</div>
+        <div class="version-note">规则 v1.2 · 含王车易位 / 过路兵 · 吃一子双生同灭</div>
         <button id="demoBtn" class="text-btn demo-link" type="button">看一次跨线示例 →</button>
       </div>
 
@@ -250,6 +258,42 @@
     </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="pauseModal" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="modal pause-modal">
+      <div class="modal-kicker">对局菜单</div>
+      <h2 id="pauseTitle">游戏已暂停</h2>
+      <p id="pauseSub">当前对局已暂停。AI 不会继续思考，棋盘也不会接受落子。</p>
+      <div class="pause-actions">
+        <button id="resumeBtn" class="primary-btn" type="button">继续对局</button>
+        <button id="pauseRecordBtn" class="secondary-btn" type="button">阅读棋谱</button>
+        <button id="pauseResignBtn" class="danger-btn" type="button">认输</button>
+        <button id="pauseNewBtn" class="secondary-btn" type="button">新对局</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="recordModal" role="dialog" aria-modal="true" aria-labelledby="recordTitle">
+    <div class="modal record-modal">
+      <div class="modal-kicker">对局记录</div>
+      <h2 id="recordTitle">棋谱</h2>
+      <p class="record-sub">点击任意一步可以进入复盘；返回后对局继续。</p>
+      <div class="record-list" id="recordList"></div>
+      <button id="closeRecordBtn" class="secondary-btn" type="button">返回</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="resignModal" role="dialog" aria-modal="true" aria-labelledby="resignTitle">
+    <div class="modal resign-modal">
+      <div class="modal-kicker">确认</div>
+      <h2 id="resignTitle">确认认输？</h2>
+      <p id="resignText">认输后本局立即结束。</p>
+      <div class="resign-actions">
+        <button id="confirmResignBtn" class="danger-btn" type="button">确认认输</button>
+        <button id="cancelResignBtn" class="secondary-btn" type="button">继续对局</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop hidden" id="gameOverModal" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
     <div class="modal gameover-modal">
       <div class="modal-kicker">对局结束</div>
@@ -266,6 +310,6 @@
 
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
-  <script src="js/app.js?v=1.1.0"></script>
+  <script src="js/app.js?v=1.2.1"></script>
 </body>
 </html>

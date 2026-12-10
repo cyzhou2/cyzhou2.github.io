@@ -14,12 +14,14 @@
   const GLYPH = { 0: '♟', 1: '♞', 2: '♝', 3: '♜', 4: '♛', 5: '♚' };
   const STORE_KEY = 'puc_settings_v1';
   const SEEN_RULES_KEY = 'puc_seen_rules_v1';
+  const WOOD_DEFAULT_KEY = 'puc_default_wood_v1';
 
   const el = {
     board: $('board'),
     boardWrap: $('boardWrap'),
     pieceLayer: $('pieceLayer'),
     ghostLayer: $('ghostLayer'),
+    ambientCanvas: $('ambientCanvas'),
     linkLayer: $('linkLayer'),
     pathLayer: $('pathLayer'),
     dangerLayer: $('dangerLayer'),
@@ -51,6 +53,20 @@
     gameOverModal: $('gameOverModal'),
     gameOverTitle: $('gameOverTitle'),
     gameOverText: $('gameOverText'),
+    menuBtn: $('menuBtn'),
+    pauseModal: $('pauseModal'),
+    pauseSub: $('pauseSub'),
+    resumeBtn: $('resumeBtn'),
+    pauseRecordBtn: $('pauseRecordBtn'),
+    pauseResignBtn: $('pauseResignBtn'),
+    pauseNewBtn: $('pauseNewBtn'),
+    recordModal: $('recordModal'),
+    recordList: $('recordList'),
+    closeRecordBtn: $('closeRecordBtn'),
+    resignModal: $('resignModal'),
+    resignText: $('resignText'),
+    confirmResignBtn: $('confirmResignBtn'),
+    cancelResignBtn: $('cancelResignBtn'),
     autoFlipToggle: $('autoFlipToggle'),
     pveSettings: $('pveSettings'),
     pvpSettings: $('pvpSettings'),
@@ -75,7 +91,7 @@
     viewFlipped: false,
     autoFlip: true,
     sound: true,
-    boardTheme: 'nebula',
+    boardTheme: 'wood',
     fontSize: 'm',
     replay: { active: false, states: [], index: 0 },
     liveState: null,
@@ -85,6 +101,10 @@
     busy: false,
     thinking: false,
     gameOver: null,
+    paused: false,
+    resigned: false,
+    resignWinner: null,
+    recordFromPause: false,
     pendingPromo: null,
     aiToken: 0,
     epoch: 0,
@@ -103,18 +123,31 @@
   const other = (c) => 1 - c;
 
   function loadSettings() {
+    let loaded = false;
     try {
       const raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return;
-      const s = JSON.parse(raw);
-      if (s.mode === 'pvp' || s.mode === 'pve') ui.mode = s.mode;
-      if (s.humanColor === 0 || s.humanColor === 1) ui.humanColor = s.humanColor;
-      if (['easy', 'normal', 'hard'].includes(s.difficulty)) ui.difficulty = s.difficulty;
-      if (typeof s.autoFlip === 'boolean') ui.autoFlip = s.autoFlip;
-      if (typeof s.sound === 'boolean') ui.sound = s.sound;
-      if (['nebula', 'wood', 'jade'].includes(s.boardTheme)) ui.boardTheme = s.boardTheme;
-      if (['s', 'm', 'l', 'xl'].includes(s.fontSize)) ui.fontSize = s.fontSize;
+      if (raw) {
+        const s = JSON.parse(raw);
+        if (s.mode === 'pvp' || s.mode === 'pve') ui.mode = s.mode;
+        if (s.humanColor === 0 || s.humanColor === 1) ui.humanColor = s.humanColor;
+        if (['easy', 'normal', 'hard'].includes(s.difficulty)) ui.difficulty = s.difficulty;
+        if (typeof s.autoFlip === 'boolean') ui.autoFlip = s.autoFlip;
+        if (typeof s.sound === 'boolean') ui.sound = s.sound;
+        if (['nebula', 'wood', 'jade'].includes(s.boardTheme)) ui.boardTheme = s.boardTheme;
+        if (['s', 'm', 'l', 'xl'].includes(s.fontSize)) ui.fontSize = s.fontSize;
+        loaded = true;
+      }
     } catch (err) { /* 忽略 */ }
+
+    // v1.2 起默认暖木：老存档也迁移一次，之后仍尊重用户手动选择。
+    try {
+      if (!localStorage.getItem(WOOD_DEFAULT_KEY)) {
+        ui.boardTheme = 'wood';
+        localStorage.setItem(WOOD_DEFAULT_KEY, '1');
+        if (loaded) saveSettings();
+      }
+    } catch (err) { /* 忽略 */ }
+
     ui.aiColor = other(ui.humanColor);
   }
 
@@ -477,6 +510,20 @@
       ' ' + b.x.toFixed(3) + ' ' + b.y.toFixed(3);
   }
 
+  // 跨半图时，平行自我不在棋盘内部横穿：
+  // 先走到自己那侧的外沿，再从对侧同高度出现，最后连向目标格。
+  function crossEdgeRoute(a, b) {
+    const left = a.x < 8;
+    const exitX = left ? 0 : 16;
+    const enterX = left ? 16 : 0;
+    const exit = { x: exitX, y: a.y };
+    const entry = { x: enterX, y: a.y };
+    const p1 = 'M ' + a.x.toFixed(3) + ' ' + a.y.toFixed(3) +
+      ' L ' + exit.x.toFixed(3) + ' ' + exit.y.toFixed(3);
+    const p2 = pathBetween(entry, b, 0.26);
+    return { p1, p2, exit, entry, left };
+  }
+
   function renderTwinLink() {
     el.linkLayer.innerHTML = '';
     if (ui.selectedId == null) return;
@@ -487,21 +534,51 @@
 
     const a = svgPoint(p.pos[id]);
     const b = svgPoint(p.pos[twinId]);
-    const bend = Math.max(0.3, Math.min(0.9, Math.abs(b.x - a.x) * 0.08 + 0.3));
-    const path = pathBetween(a, b, bend);
-    el.linkLayer.innerHTML =
-      '<path class="link-path" d="' + path + '"></path>' +
-      '<circle class="link-dot" cx="' + a.x + '" cy="' + a.y + '" r="0.055"></circle>' +
-      '<circle class="link-dot twin" cx="' + b.x + '" cy="' + b.y + '" r="0.055"></circle>' +
-      '<text x="' + ((a.x + b.x) / 2).toFixed(3) + '" y="' + ((a.y + b.y) / 2 - 0.12).toFixed(3) +
-      '" fill="rgba(220,228,255,.6)" font-size="0.26" text-anchor="middle" font-family="sans-serif">∥</text>';
+    const crossLink = (a.x < 8) !== (b.x < 8);
+    const crossHover = !!(ui.hoverMove && ui.hoverMove.cross);
+
+    if (crossHover) {
+      // 跨半图移动时只显示“出外沿→对侧外沿→目标”的箭头路径，隐藏会横穿棋盘的静态连线。
+      el.linkLayer.innerHTML = '';
+    } else if (crossLink) {
+      const route = crossEdgeRoute(a, b);
+      el.linkLayer.innerHTML =
+        '<path class="link-path twin-edge" d="' + route.p1 + '"></path>' +
+        '<path class="link-path twin-edge" d="' + route.p2 + '"></path>' +
+        '<circle class="portal-edge" cx="' + route.exit.x + '" cy="' + route.exit.y + '" r="0.055"></circle>' +
+        '<circle class="portal-edge" cx="' + route.entry.x + '" cy="' + route.entry.y + '" r="0.055"></circle>' +
+        '<text x="8" y="' + (a.y - 0.16).toFixed(3) +
+        '" fill="rgba(220,228,255,.55)" font-size="0.26" text-anchor="middle" font-family="sans-serif">∥</text>';
+    } else {
+      const bend = Math.max(0.3, Math.min(0.9, Math.abs(b.x - a.x) * 0.08 + 0.3));
+      const path = pathBetween(a, b, bend);
+      el.linkLayer.innerHTML =
+        '<path class="link-path" d="' + path + '"></path>' +
+        '<circle class="link-dot" cx="' + a.x + '" cy="' + a.y + '" r="0.055"></circle>' +
+        '<circle class="link-dot twin" cx="' + b.x + '" cy="' + b.y + '" r="0.055"></circle>' +
+        '<text x="' + ((a.x + b.x) / 2).toFixed(3) + '" y="' + ((a.y + b.y) / 2 - 0.12).toFixed(3) +
+        '" fill="rgba(220,228,255,.6)" font-size="0.26" text-anchor="middle" font-family="sans-serif">∥</text>';
+    }
 
     if (ui.hoverMove) {
       const q = svgPoint(ui.hoverMove.tFrom);
       const d = svgPoint(ui.hoverMove.tTo);
-      const qPath = pathBetween(q, d, ui.hoverMove.cross ? -0.8 : 0.4);
-      el.pathLayer.innerHTML =
-        '<path class="link-path twin-dest" d="' + qPath + '"></path>';
+      if (ui.hoverMove.cross) {
+        const route = crossEdgeRoute(q, d);
+        el.pathLayer.innerHTML =
+          '<path class="link-path twin-dest edge-path" d="' + route.p1 +
+            '" marker-end="url(#twinArrow)"></path>' +
+          '<path class="link-path twin-dest edge-path" d="' + route.p2 +
+            '" marker-end="url(#twinArrow)"></path>' +
+          '<circle class="portal-edge" cx="' + route.exit.x + '" cy="' + route.exit.y + '" r="0.075"></circle>' +
+          '<circle class="portal-edge-ring" cx="' + route.exit.x + '" cy="' + route.exit.y + '" r="0.17"></circle>' +
+          '<circle class="portal-edge" cx="' + route.entry.x + '" cy="' + route.entry.y + '" r="0.075"></circle>' +
+          '<circle class="portal-edge-ring" cx="' + route.entry.x + '" cy="' + route.entry.y + '" r="0.17"></circle>';
+      } else {
+        const qPath = pathBetween(q, d, 0.4);
+        el.pathLayer.innerHTML =
+          '<path class="link-path twin-dest" d="' + qPath + '"></path>';
+      }
     } else {
       el.pathLayer.innerHTML = '';
     }
@@ -717,6 +794,7 @@
     const cell = event.target.closest('.cell');
     if (!cell) return;
     if (cell.contains(event.relatedTarget)) return;
+    if (ui.paused) return;
     const sq = Number(cell.dataset.sq);
     if (ui.selectedId == null) return;
     const move = ui.legalForSelected.find((m) => m.to === sq);
@@ -735,6 +813,10 @@
   function handleCellClick(sq) {
     if (ui.replay.active) {
       setHint('复盘中：点击棋谱或箭头浏览，退出复盘后才能继续走棋。');
+      return;
+    }
+    if (ui.paused) {
+      setHint('游戏已暂停：点“菜单”里的“继续对局”恢复。');
       return;
     }
     if (ui.busy || ui.thinking || ui.pendingPromo || ui.gameOver) return;
@@ -896,10 +978,10 @@
     return sleep(255).then(() => {
       node.style.transition = 'none';
       node.style.left = enterX + '%';
-      node.style.top = to.top + '%';
+      node.style.top = from.top + '%';
       node.style.opacity = '0';
       void node.offsetWidth;
-      spawnBurst(enterX > 50 ? 104 : -4, to.top);
+      spawnBurst(enterX > 50 ? 104 : -4, from.top);
       return sleep(45);
     }).then(() => {
       node.style.transition = 'left .34s cubic-bezier(.2,.8,.2,1), top .34s cubic-bezier(.2,.8,.2,1), opacity .16s ease-out';
@@ -970,6 +1052,35 @@
     const status = E.getStatus(ui.state);
     ui.status = status;
     ui.allMoves = status.moves;
+
+    if (ui.resigned && !ui.replay.active) {
+      const winner = ui.resignWinner;
+      const loser = winner == null ? 1 - ui.state.turn : 1 - winner;
+      const resignStatus = { kind: 'resign', winner, loser, check: false, moves: status.moves };
+      ui.status = resignStatus;
+      ui.gameOver = resignStatus;
+      const turn = ui.state.turn;
+      const black = turn === E.BLACK;
+      el.turnBadge.classList.toggle('black-turn', black);
+      el.turnDot.style.background = black ? 'var(--pink)' : 'var(--cyan)';
+      el.turnText.textContent = sideName(turn) + '走棋';
+      el.turnOrb.textContent = black ? '♚' : '♔';
+      el.turnOrb.classList.toggle('black', black);
+      el.thinkingDots.classList.remove('on');
+      el.turnTitle.textContent = winner == null ? '对局结束' : sideName(loser) + '认输';
+      el.turnSub.textContent = winner == null ? '认输' : sideName(winner) + '获胜';
+      el.statusText.textContent = winner == null ? '对局因认输结束。' :
+        sideName(loser) + '认输，' + sideName(winner) + '获胜。';
+      el.statusText.classList.add('check');
+      ui.selectedId = null;
+      ui.legalForSelected = [];
+      highlightAll();
+      renderTwinLink();
+      renderGhosts();
+      updateTwinCard();
+      updateLogTags();
+      return;
+    }
 
     if (ui.replay.active) {
       ui.gameOver = null;
@@ -1081,6 +1192,21 @@
       } else {
         sfx.win();
       }
+    } else if (status.kind === 'resign') {
+      const loser = status.loser;
+      title = sideName(loser) + '认输';
+      text = sideName(loser) + '认输，' + sideName(winner) + '获胜。';
+      if (isPve()) {
+        if (loser === ui.humanColor) {
+          title = '你认输了 · ' + sideName(loser) + '认输';
+          sfx.lose();
+        } else {
+          title = 'AI 认输 · ' + sideName(winner) + '获胜';
+          sfx.win();
+        }
+      } else {
+        sfx.win();
+      }
     } else {
       title = '和棋';
       text = '双方都无子可动，且没有王被将军。';
@@ -1091,7 +1217,7 @@
   }
 
   function triggerAI() {
-    if (!isPve() || ui.gameOver || ui.replay.active) return;
+    if (!isPve() || ui.gameOver || ui.replay.active || ui.paused) return;
     if (ui.state.turn !== ui.aiColor) return;
     if (ui.thinking) return;
     ui.busy = true;
@@ -1102,7 +1228,7 @@
     setHint('AI 正在推演平行宇宙：它会同时考虑两个棋盘和跨线绕行。');
 
     setTimeout(() => {
-      if (token !== ui.aiToken || ui.gameOver) return;
+      if (token !== ui.aiToken || ui.gameOver || ui.paused) return;
       let move = null;
       try {
         move = AI.chooseMove(ui.state, {
@@ -1117,7 +1243,7 @@
         setHint('AI 计算异常，已跳过这一步。');
         return;
       }
-      if (token !== ui.aiToken || ui.gameOver) return;
+      if (token !== ui.aiToken || ui.gameOver || ui.paused) return;
       ui.thinking = false;
       if (!move) {
         ui.busy = false;
@@ -1162,6 +1288,126 @@
     const activeRow = el.moveLog.querySelector('.log-entry.active');
     if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
     else el.moveLog.scrollTop = el.moveLog.scrollHeight;
+  }
+
+  function renderRecordList() {
+    if (!el.recordList) return;
+    if (!ui.history.length) {
+      el.recordList.innerHTML = '<div class="record-empty">还没有走子。先回到棋盘走一步吧。</div>';
+      return;
+    }
+    const rows = [];
+    for (let i = 0; i < ui.history.length; i++) {
+      const entry = ui.history[i];
+      const side = entry.side === E.BLACK ? 'black' : 'white';
+      const num = Math.floor(i / 2) + 1;
+      const tag = entry.mate ? '<span class="r-tag">#</span>'
+        : entry.check ? '<span class="r-tag">+</span>' : '';
+      rows.push(
+        '<div class="record-row ' + side + '" data-index="' + i +
+          '" role="button" tabindex="0" title="点击进入这一步的复盘">' +
+          '<span class="r-num">' + num + '.</span>' +
+          '<span class="r-main">' + escapeHtml(entry.text.main) + tag + '</span>' +
+          '<span class="r-twin">' + escapeHtml(entry.text.twin) + '</span>' +
+        '</div>'
+      );
+    }
+    el.recordList.innerHTML = rows.join('');
+  }
+
+  function openMenu() {
+    if (ui.replay.active) {
+      setHint('复盘中不能暂停；先退出复盘。');
+      return;
+    }
+    if (ui.pendingPromo) {
+      setHint('先完成升变选择，再打开菜单。');
+      return;
+    }
+    if (ui.busy && !ui.thinking) {
+      setHint('走子动画还在播放，稍等再暂停。');
+      return;
+    }
+    if (ui.gameOver) {
+      ui.recordFromPause = false;
+      openRecord();
+      return;
+    }
+    if (ui.paused) return;
+    ui.paused = true;
+    ui.aiToken++;
+    ui.thinking = false;
+    ui.busy = false;
+    el.thinkingDots.classList.remove('on');
+    clearSelection();
+    el.pauseModal.classList.remove('hidden');
+    el.recordModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
+    if (!isPve()) {
+      el.pauseSub.textContent = '当前对局已暂停。棋盘不会接受落子，直到点击“继续对局”。';
+    } else if (ui.state.turn === ui.aiColor) {
+      el.pauseSub.textContent = '已暂停。AI 的这一步被取消，恢复后它会重新思考。';
+    } else {
+      el.pauseSub.textContent = '当前对局已暂停。棋盘不会接受落子，AI 也不会继续思考。';
+    }
+    el.statusText.textContent = '游戏已暂停。';
+    el.statusText.classList.remove('check');
+    el.resumeBtn.focus();
+  }
+
+  function resumeGame() {
+    if (!ui.paused) return;
+    ui.paused = false;
+    el.pauseModal.classList.add('hidden');
+    el.recordModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
+    refreshStatusUI();
+    setHint('继续对局。');
+    if (isPve() && ui.state.turn === ui.aiColor && !ui.gameOver) triggerAI();
+  }
+
+  function openRecord() {
+    ui.recordFromPause = ui.paused;
+    renderRecordList();
+    el.pauseModal.classList.add('hidden');
+    el.recordModal.classList.remove('hidden');
+  }
+
+  function closeRecord() {
+    el.recordModal.classList.add('hidden');
+    if (ui.recordFromPause && ui.paused) el.pauseModal.classList.remove('hidden');
+  }
+
+  function openResignConfirm() {
+    const loser = isPve() ? ui.humanColor : ui.state.turn;
+    const winner = other(loser);
+    el.resignText.textContent = sideName(loser) + '认输后，' + sideName(winner) + '获胜。';
+    el.pauseModal.classList.add('hidden');
+    el.resignModal.classList.remove('hidden');
+  }
+
+  function cancelResign() {
+    el.resignModal.classList.add('hidden');
+    if (ui.paused) el.pauseModal.classList.remove('hidden');
+  }
+
+  function confirmResign() {
+    const loser = isPve() ? ui.humanColor : ui.state.turn;
+    const winner = other(loser);
+    ui.paused = false;
+    ui.resigned = true;
+    ui.resignWinner = winner;
+    ui.aiToken++;
+    ui.thinking = false;
+    ui.busy = false;
+    ui.pendingPromo = null;
+    el.promoModal.classList.add('hidden');
+    el.pauseModal.classList.add('hidden');
+    el.recordModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
+    clearSelection();
+    refreshStatusUI();
+    showGameOver(ui.status);
   }
 
   function buildReplayStates() {
@@ -1265,6 +1511,9 @@
     rebuildVisuals();
     renderLog();
     setHint('已退出复盘，回到当前对局。', true);
+    if (isPve() && ui.state.turn === ui.aiColor && !ui.gameOver && !ui.paused) {
+      setTimeout(triggerAI, 120);
+    }
   }
 
   function undo() {
@@ -1290,8 +1539,15 @@
     ui.aiToken++;
     ui.epoch++;
     ui.pendingPromo = null;
+    ui.paused = false;
+    ui.resigned = false;
+    ui.resignWinner = null;
+    ui.recordFromPause = false;
     el.promoModal.classList.add('hidden');
     el.gameOverModal.classList.add('hidden');
+    el.pauseModal.classList.add('hidden');
+    el.recordModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
     ui.gameOver = null;
     ui.state = E.cloneState(entry.state);
     if (!isPve() && ui.autoFlip) ui.viewFlipped = ui.state.turn === E.BLACK;
@@ -1335,11 +1591,14 @@
     el.promoModal.classList.add('hidden');
     el.gameOverModal.classList.add('hidden');
     el.rulesModal.classList.add('hidden');
+    el.pauseModal.classList.add('hidden');
+    el.recordModal.classList.add('hidden');
+    el.resignModal.classList.add('hidden');
     ui.pendingPromo = null;
   }
 
   function loadScenario(name) {
-    const kind = ['capture', 'promo', 'castle', 'castleblock', 'ep', 'check'].includes(name) ? name : 'cross';
+    const kind = ['capture', 'promo', 'castle', 'castleblock', 'ep', 'check', 'path'].includes(name) ? name : 'cross';
     const s = E.createEmptyState();
     E.addPiece(s, 0, E.WHITE, E.KING, 4, 0);
     E.addPiece(s, 1, E.WHITE, E.KING, 12, 0);
@@ -1384,6 +1643,13 @@
       E.linkTwins(s, 2, 3);
       E.linkTwins(s, 10, 11);
       E.linkTwins(s, 20, 21);
+    } else if (kind === 'path') {
+      E.addPiece(s, 2, E.WHITE, E.QUEEN, 3, 0);
+      E.addPiece(s, 3, E.WHITE, E.QUEEN, 11, 0);
+      E.addPiece(s, 10, E.BLACK, E.KING, 1, 7);
+      E.addPiece(s, 11, E.BLACK, E.KING, 9, 7);
+      E.linkTwins(s, 2, 3);
+      E.linkTwins(s, 10, 11);
     } else {
       E.addPiece(s, 2, E.WHITE, E.ROOK, 0, 0);
       E.addPiece(s, 3, E.WHITE, E.ROOK, 8, 0);
@@ -1421,9 +1687,14 @@
     ui.allMoves = [];
     ui.selectedId = null;
     ui.legalForSelected = [];
+    ui.pseudoForSelected = [];
     ui.hoverMove = null;
     ui.lastMove = null;
     ui.gameOver = null;
+    ui.paused = false;
+    ui.resigned = false;
+    ui.resignWinner = null;
+    ui.recordFromPause = false;
     ui.pendingPromo = null;
     ui.busy = false;
     ui.thinking = false;
@@ -1434,7 +1705,14 @@
     renderLog();
     selectPiece(kind === 'promo' || kind === 'ep' ? 4 :
       (kind === 'castle' || kind === 'castleblock') ? 0 :
-      kind === 'check' ? 2 : 3);
+      kind === 'check' || kind === 'path' ? 2 : 3);
+    if (kind === 'cross' || kind === 'capture') {
+      const demoHover = ui.legalForSelected.find((m) => m.to === E.sq(7, 0));
+      if (demoHover) setHoverMove(demoHover);
+    } else if (kind === 'path') {
+      const demoHover = ui.legalForSelected.find((m) => m.to === E.sq(8, 5));
+      if (demoHover) setHoverMove(demoHover);
+    }
     if (kind === 'capture') {
       setHint('示例：右a1车吃左h1兵；左a1车会绕外侧吃掉右h1兵，两个兵是双生，一起吃。', true);
     } else if (kind === 'promo') {
@@ -1447,6 +1725,8 @@
       setHint('示例：先走 e2 → e4，再点黑 d4 兵走 e3 过路吃；两个白兵会被一起吃掉。', true);
     } else if (kind === 'check') {
       setHint('示例：左王正被左e8黑车将军。点 a1 车再点 b1：这步不解决将军，会淡淡标出碍事的黑车。', true);
+    } else if (kind === 'path') {
+      setHint('示例：左后 d1 → 右a6。看它的平行自我如何从右侧外沿离场、在左侧同高度出现，再走到左a6；中间不横穿棋盘。', true);
     } else {
       setHint('示例：点亮的青色格包含左h1。走右a1车 → 左h1，看左a1车如何绕外侧进入右h1。', true);
     }
@@ -1478,6 +1758,10 @@
     ui.hoverMove = null;
     ui.lastMove = null;
     ui.gameOver = null;
+    ui.paused = false;
+    ui.resigned = false;
+    ui.resignWinner = null;
+    ui.recordFromPause = false;
     ui.pendingPromo = null;
     ui.busy = false;
     ui.thinking = false;
@@ -1523,11 +1807,12 @@
   }
 
   function applyBoardTheme(name, persist) {
-    ui.boardTheme = ['nebula', 'wood', 'jade'].includes(name) ? name : 'nebula';
+    ui.boardTheme = ['nebula', 'wood', 'jade'].includes(name) ? name : 'wood';
     document.documentElement.dataset.boardTheme = ui.boardTheme;
     document.querySelectorAll('#themePicker [data-board-theme]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.boardTheme === ui.boardTheme);
     });
+    setAmbientTheme(ui.boardTheme);
     if (persist !== false) saveSettings();
   }
 
@@ -1538,6 +1823,97 @@
       btn.classList.toggle('active', btn.dataset.size === ui.fontSize);
     });
     if (persist !== false) saveSettings();
+  }
+
+  // 环境粒子：暖木是缓慢上升的木屑/余烬，青瓷是青绿色微光，星海是冷色星尘。
+  const ambient = {
+    ctx: null,
+    w: 0,
+    h: 0,
+    dpr: 1,
+    parts: [],
+    raf: 0,
+    last: 0,
+    theme: 'wood',
+    reduced: false,
+  };
+
+  const AMBIENT_COLORS = {
+    wood: [[255, 208, 148], [255, 166, 100], [230, 180, 110]],
+    jade: [[120, 240, 208], [146, 208, 255], [200, 255, 232]],
+    nebula: [[150, 220, 255], [190, 170, 255], [255, 190, 220]],
+  };
+
+  function setAmbientTheme(name) {
+    ambient.theme = AMBIENT_COLORS[name] ? name : 'wood';
+    const colors = AMBIENT_COLORS[ambient.theme];
+    for (const p of ambient.parts) p.color = colors[p.ci % colors.length];
+  }
+
+  function resizeAmbient() {
+    if (!el.ambientCanvas) return;
+    ambient.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    ambient.w = window.innerWidth;
+    ambient.h = window.innerHeight;
+    el.ambientCanvas.width = Math.round(ambient.w * ambient.dpr);
+    el.ambientCanvas.height = Math.round(ambient.h * ambient.dpr);
+    ambient.ctx = el.ambientCanvas.getContext('2d');
+    if (ambient.ctx) ambient.ctx.setTransform(ambient.dpr, 0, 0, ambient.dpr, 0, 0);
+  }
+
+  function spawnAmbient(count) {
+    const colors = AMBIENT_COLORS[ambient.theme];
+    for (let i = 0; i < count; i++) {
+      ambient.parts.push({
+        x: Math.random() * ambient.w,
+        y: Math.random() * ambient.h,
+        r: 0.7 + Math.random() * 1.9,
+        vx: (Math.random() - 0.5) * 0.035,
+        vy: -(0.012 + Math.random() * 0.055),
+        phase: Math.random() * Math.PI * 2,
+        wave: 0.06 + Math.random() * 0.16,
+        alpha: 0.12 + Math.random() * 0.3,
+        twinkle: 0.5 + Math.random() * 1.6,
+        ci: i + Math.floor(Math.random() * colors.length),
+        color: colors[i % colors.length],
+      });
+    }
+  }
+
+  function ambientTick(now) {
+    if (!ambient.ctx) return;
+    const dt = Math.min(50, now - (ambient.last || now)) / 1000;
+    ambient.last = now;
+    const c = ambient.ctx;
+    c.clearRect(0, 0, ambient.w, ambient.h);
+    c.globalCompositeOperation = 'lighter';
+    for (const p of ambient.parts) {
+      p.x += p.vx * dt + Math.sin(now / 2600 + p.phase) * p.wave * dt;
+      p.y += p.vy * dt;
+      if (p.y < -8) { p.y = ambient.h + 8; p.x = Math.random() * ambient.w; }
+      if (p.x < -8) p.x = ambient.w + 8;
+      if (p.x > ambient.w + 8) p.x = -8;
+      const tw = 0.72 + Math.sin(now / 1100 * p.twinkle + p.phase) * 0.28;
+      const a = p.alpha * tw;
+      c.fillStyle = 'rgba(' + p.color[0] + ',' + p.color[1] + ',' + p.color[2] + ',' + a.toFixed(3) + ')';
+      c.beginPath();
+      c.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
+    ambient.raf = requestAnimationFrame(ambientTick);
+  }
+
+  function initAmbient() {
+    if (!el.ambientCanvas) return;
+    ambient.reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    resizeAmbient();
+    setAmbientTheme(ui.boardTheme);
+    if (ambient.reduced) return;
+    spawnAmbient(46);
+    window.addEventListener('resize', resizeAmbient);
+    ambient.last = 0;
+    ambient.raf = requestAnimationFrame(ambientTick);
   }
 
   function updateModeUI() {
@@ -1604,6 +1980,41 @@
     el.replayEnd.addEventListener('click', () => setReplayIndex(ui.replay.states.length - 1));
     el.replayExit.addEventListener('click', exitReplay);
 
+    el.menuBtn.addEventListener('click', openMenu);
+    el.resumeBtn.addEventListener('click', resumeGame);
+    el.pauseRecordBtn.addEventListener('click', openRecord);
+    el.pauseResignBtn.addEventListener('click', openResignConfirm);
+    el.pauseNewBtn.addEventListener('click', () => {
+      ui.paused = false;
+      el.pauseModal.classList.add('hidden');
+      newGame();
+    });
+    el.closeRecordBtn.addEventListener('click', closeRecord);
+    el.recordList.addEventListener('click', (event) => {
+      const row = event.target.closest('.record-row');
+      if (!row) return;
+      el.recordModal.classList.add('hidden');
+      if (ui.paused) {
+        ui.paused = false;
+        el.pauseModal.classList.add('hidden');
+      }
+      enterReplay(Number(row.dataset.index) + 1);
+    });
+    el.recordList.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const row = event.target.closest('.record-row');
+      if (!row) return;
+      event.preventDefault();
+      el.recordModal.classList.add('hidden');
+      if (ui.paused) {
+        ui.paused = false;
+        el.pauseModal.classList.add('hidden');
+      }
+      enterReplay(Number(row.dataset.index) + 1);
+    });
+    el.confirmResignBtn.addEventListener('click', confirmResign);
+    el.cancelResignBtn.addEventListener('click', cancelResign);
+
     el.soundBtn.addEventListener('click', () => {
       ui.sound = !ui.sound;
       saveSettings();
@@ -1639,11 +2050,15 @@
 
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
+        if (!el.resignModal.classList.contains('hidden')) { cancelResign(); return; }
+        if (!el.recordModal.classList.contains('hidden')) { closeRecord(); return; }
+        if (!el.pauseModal.classList.contains('hidden')) { resumeGame(); return; }
         closePromotion();
         closeRules();
         el.gameOverModal.classList.add('hidden');
         return;
       }
+      if (ui.paused) return;
       if (event.target && /input|textarea|select/i.test(event.target.tagName)) return;
       const k = event.key.toLowerCase();
       if (k === 'f') flipView(true);
@@ -1675,6 +2090,7 @@
     updateModeUI();
     applyBoardTheme(ui.boardTheme, false);
     applyFontSize(ui.fontSize, false);
+    initAmbient();
     buildBoard();
     buildLabels();
     syncPieces(true);
