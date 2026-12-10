@@ -1,4 +1,4 @@
-﻿/* 投掷五子棋 —— 游戏主程序（Canvas 渲染 / 投掷动画 / 对局流程） */
+/* 投掷五子棋 —— 游戏主程序（Canvas 渲染 / 投掷动画 / 对局流程） */
 (function () {
   'use strict';
 
@@ -20,6 +20,16 @@
     overlay: $('resultOverlay'), resultKicker: $('resultKicker'), resultMedal: $('resultMedal'),
     resultTitle: $('resultTitle'), resultDesc: $('resultDesc'), resultYou: $('resultYou'), resultAi: $('resultAi'),
     nextRoundBtn: $('nextRoundBtn'), nextRoundHint: $('nextRoundHint'), inspectBtn: $('inspectBtn'),
+    pauseBtn: $('pauseBtn'), restartBtn: $('restartBtn'),
+    pauseBtnSide: $('pauseBtnSide'), restartBtnSide: $('restartBtnSide'), compactRound: $('compactRound'),
+    pauseOverlay: $('pauseOverlay'), pauseTitle: $('pauseTitle'), pauseDesc: $('pauseDesc'),
+    pauseMenu: $('pauseMenu'), pauseConfirm: $('pauseConfirm'),
+    pauseResumeBtn: $('pauseResumeBtn'), pauseResumeHint: $('pauseResumeHint'),
+    pauseRestartBtn: $('pauseRestartBtn'), pauseConfirmBtn: $('pauseConfirmBtn'),
+    pauseCancelBtn: $('pauseCancelBtn'), pauseShortcuts: $('pauseShortcuts'),
+    cheatOverlay: $('cheatOverlay'), cheatCloseBtn: $('cheatCloseBtn'),
+    cheatResumeBtn: $('cheatResumeBtn'), cheatRadius: $('cheatRadius'),
+    cheatRadiusValue: $('cheatRadiusValue'), cheatDefaultLabel: $('cheatDefaultLabel'),
   };
 
   const ctx = ui.canvas.getContext('2d');
@@ -44,6 +54,10 @@
     stats: { throws: 0, collisions: 0, hits: 0 },
     session: 0,
     aiMove: null,
+    paused: false,
+    pauseStarted: 0,
+    cheatOpen: false,
+    throwRadius: E.AIM_RING,
   };
 
   const pointer = {
@@ -201,7 +215,24 @@
   }
 
   /* ---------------- small helpers ---------------- */
-  const delay = (ms) => new Promise((res) => setTimeout(res, ms));
+  function isLandscape() {
+    return window.innerWidth > window.innerHeight;
+  }
+
+  /** 暂停感知的等待：暂停期间不计时，不触发后续动作 */
+  function delay(ms) {
+    return new Promise((resolve) => {
+      let remaining = ms;
+      let last = performance.now();
+      function tick(now) {
+        if (!G.paused) remaining -= now - last;
+        last = now;
+        if (remaining <= 0) resolve();
+        else requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    });
+  }
   const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
   const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -213,9 +244,12 @@
 
   function tween(duration, update) {
     return new Promise((resolve) => {
-      const start = performance.now();
+      let elapsed = 0;
+      let last = performance.now();
       function step(now) {
-        const t = Math.min(1, (now - start) / duration);
+        if (!G.paused) elapsed += now - last;
+        last = now;
+        const t = Math.min(1, elapsed / duration);
         update(t, now);
         if (t < 1) requestAnimationFrame(step);
         else resolve();
@@ -463,7 +497,7 @@
     if (!aim) return;
     const x = pxOf(aim.x);
     const y = pyOf(aim.y);
-    const ring = E.AIM_RING * cell;
+    const ring = G.throwRadius * cell;
     const isAI = aim.who === 'ai';
     const rgb = isAI ? '131, 192, 173' : '240, 190, 109';
     const danger = !isAI && E.collisionRisk(G.board, aim.x, aim.y);
@@ -892,6 +926,7 @@
     ui.scoreDraws.textContent = '和 ' + series.draws;
     ui.seriesLine.textContent = '你 ' + series.you + ' 胜 · AI ' + series.ai + ' 胜 · 和棋 ' + series.draws;
     ui.roundChip.textContent = '第 ' + G.round + ' 局';
+    ui.compactRound.textContent = '第 ' + G.round + ' 局';
 
     ui.youColor.textContent = E.colorName(G.humanColor) + '棋';
     ui.aiColor.textContent = E.colorName(G.aiColor) + '棋';
@@ -911,13 +946,27 @@
     else if (G.turn === 'human') ui.turnText.textContent = '你执' + E.colorName(G.humanColor);
     else ui.turnText.textContent = 'AI 执' + E.colorName(G.aiColor);
 
-    ui.liveDot.classList.toggle('busy', G.phase === 'thinking' || G.phase === 'resolving' || G.phase === 'ai-aim');
-    ui.canvas.classList.toggle('ai-turn', G.turn === 'ai' && G.phase !== 'over');
-    ui.canvas.classList.toggle('resolving', G.phase === 'resolving');
+    ui.liveDot.classList.toggle('busy', !G.paused && (G.phase === 'thinking' || G.phase === 'resolving' || G.phase === 'ai-aim'));
+    ui.canvas.classList.toggle('ai-turn', G.turn === 'ai' && G.phase !== 'over' && !G.paused);
+    ui.canvas.classList.toggle('resolving', G.phase === 'resolving' && !G.paused);
+    ui.canvas.classList.toggle('paused', G.paused);
+    for (const btn of [ui.pauseBtn, ui.pauseBtnSide]) {
+      btn.classList.toggle('active', G.paused);
+      btn.disabled = G.phase === 'over';
+      btn.setAttribute('aria-label', G.paused ? '继续游戏' : '暂停');
+      btn.setAttribute('title', (G.paused ? '继续游戏' : '暂停') + (isLandscape() ? '（P）' : ''));
+    }
+    for (const btn of [ui.restartBtn, ui.restartBtnSide]) {
+      btn.disabled = G.phase === 'over';
+      btn.setAttribute('title', '重开本局' + (isLandscape() ? '（R）' : ''));
+    }
 
     let title = '';
     let sub = '';
-    if (G.phase === 'over') {
+    if (G.paused) {
+      title = '已暂停';
+      sub = G.cheatOpen ? '作弊面板打开中，关闭后继续。' : '棋局、投掷动画和 AI 都已冻结。';
+    } else if (G.phase === 'over') {
       title = '本局结束';
       if (G.result) {
         if (G.result.kind === 'win') sub = '你执' + E.colorName(G.humanColor) + '，拿下这一局。';
@@ -941,14 +990,16 @@
     ui.statusTitle.textContent = title;
     ui.statusSub.textContent = sub;
 
-    const canThrow = G.phase === 'aim' && G.turn === 'human';
+    const canThrow = !G.paused && G.phase === 'aim' && G.turn === 'human';
     ui.throwBtn.disabled = !canThrow;
-    const label = canThrow ? '投掷' : (G.phase === 'over' ? '本局结束' : '等待中');
+    const label = canThrow ? '投掷' : (G.paused ? '已暂停' : (G.phase === 'over' ? '本局结束' : '等待中'));
     ui.throwBtn.querySelector('span').textContent = label;
     if (canThrow) {
       ui.throwHint.textContent = view.aim
         ? ('瞄准 ' + coordName(clamp(Math.round(view.aim.x), 0, 18), clamp(Math.round(view.aim.y), 0, 18)))
         : '未瞄准 · 将投向天元';
+    } else if (G.paused) {
+      ui.throwHint.textContent = '棋局已冻结';
     } else if (G.phase === 'resolving') {
       ui.throwHint.textContent = G.turn === 'human' ? '棋子飞行中' : 'AI 正在投掷';
     } else if (G.phase === 'thinking' || G.phase === 'ai-aim') {
@@ -974,7 +1025,13 @@
   /* ---------------- round / turn flow ---------------- */
   function newRound() {
     G.session++;
+    G.paused = false;
+    G.pauseStarted = 0;
+    G.cheatOpen = false;
     disarmReset();
+    resetPauseOverlay();
+    ui.pauseOverlay.hidden = true;
+    ui.cheatOverlay.hidden = true;
     G.board = E.createBoard();
     G.lastMove = null;
     G.winInfo = null;
@@ -1007,7 +1064,9 @@
 
     if (G.turn === 'ai') {
       const s = G.session;
-      setTimeout(() => startAiTurn(s), 600);
+      delay(600).then(() => {
+        if (s === G.session && !G.paused) startAiTurn(s);
+      });
     }
   }
 
@@ -1095,7 +1154,7 @@
       if (humanWon) Sound.win(); else Sound.lose();
       updateHUD();
       const s = G.session;
-      setTimeout(() => { if (s === G.session) showResult(); }, 1000);
+      delay(1000).then(() => { if (s === G.session) showResult(); });
       return;
     }
 
@@ -1114,7 +1173,9 @@
     updateHUD();
     if (G.turn === 'ai') {
       const s = G.session;
-      setTimeout(() => startAiTurn(s), 350);
+      delay(350).then(() => {
+        if (s === G.session && !G.paused) startAiTurn(s);
+      });
     }
   }
 
@@ -1127,7 +1188,7 @@
     saveSeries();
     Sound.draw();
     updateHUD();
-    setTimeout(() => { if (session === G.session) showResult(); }, 650);
+    delay(650).then(() => { if (session === G.session) showResult(); });
   }
 
   /* ---------------- throw resolution ---------------- */
@@ -1137,7 +1198,10 @@
     view.showTip = false;
     ui.canvasTip.classList.add('hide');
 
-    const scatter = E.scatter(aim.x, aim.y);
+    const scatter = E.scatter(aim.x, aim.y, Math.random, {
+      sigma: G.throwRadius * (E.SCATTER_SIGMA / E.AIM_RING),
+      limit: G.throwRadius,
+    });
     const impact = { x: scatter.x, y: scatter.y };
     const start = who === 'human'
       ? { x: CW * 0.09, y: CH + cell * 1.1 }
@@ -1292,8 +1356,8 @@
     if (session !== G.session) return { aborted: true };
 
     Sound.clack(0.7);
-    setTimeout(() => { if (session === G.session) Sound.clack(0.4); }, 75);
-    setTimeout(() => { if (session === G.session) Sound.clack(0.28); }, 150);
+    delay(75).then(() => { if (session === G.session) Sound.clack(0.4); });
+    delay(150).then(() => { if (session === G.session) Sound.clack(0.28); });
     await delay(80);
     if (session !== G.session) return { aborted: true };
 
@@ -1372,7 +1436,7 @@
   }
 
   async function humanThrow(aim) {
-    if (G.phase !== 'aim' || G.turn !== 'human') return;
+    if (G.paused || G.cheatOpen || G.phase !== 'aim' || G.turn !== 'human') return;
     if (!aim) aim = { x: 9, y: 9 };
     Sound.unlock();
     const session = G.session;
@@ -1391,6 +1455,122 @@
       return;
     }
     finishMove(res);
+  }
+
+  /* ---------------- pause / restart / cheat ---------------- */
+  let pauseConfirmMode = false;
+
+  function resetPauseOverlay() {
+    pauseConfirmMode = false;
+    ui.pauseOverlay.hidden = true;
+    ui.pauseMenu.hidden = false;
+    ui.pauseConfirm.hidden = true;
+    ui.pauseTitle.textContent = '游戏已暂停';
+    ui.pauseDesc.textContent = '棋盘、投掷动画和 AI 都已冻结。';
+    ui.pauseResumeHint.textContent = isLandscape() ? 'P / Esc' : '点击按钮继续';
+  }
+
+  function updatePauseUI(showConfirm) {
+    pauseConfirmMode = !!showConfirm;
+    ui.pauseMenu.hidden = pauseConfirmMode;
+    ui.pauseConfirm.hidden = !pauseConfirmMode;
+    ui.pauseTitle.textContent = pauseConfirmMode ? '重开本局？' : '游戏已暂停';
+    ui.pauseDesc.textContent = pauseConfirmMode
+      ? '清空当前棋盘，重新开始本局。'
+      : '棋盘、投掷动画和 AI 都已冻结。';
+    ui.pauseResumeHint.textContent = isLandscape() ? 'P / Esc' : '点击按钮继续';
+    if (pauseConfirmMode) ui.pauseConfirmBtn.focus();
+    else ui.pauseResumeBtn.focus();
+  }
+
+  function openPause(confirmRestart) {
+    if (G.phase === 'over' || G.cheatOpen) return;
+    if (G.paused) {
+      if (confirmRestart) updatePauseUI(true);
+      return;
+    }
+    G.paused = true;
+    G.pauseStarted = performance.now();
+    view.aim = null;
+    ui.pauseOverlay.hidden = false;
+    updatePauseUI(!!confirmRestart);
+    updateHUD();
+  }
+
+  function resumeGame() {
+    if (G.cheatOpen) return;
+    if (!G.paused) return;
+    ui.pauseOverlay.hidden = true;
+    ui.pauseConfirm.hidden = true;
+    G.paused = false;
+    G.pauseStarted = 0;
+    if (G.turn === 'human' && G.phase === 'aim' && pointer.over) {
+      view.aim = { x: pointer.last.x, y: pointer.last.y, who: 'human' };
+    }
+    updateHUD();
+  }
+
+  function togglePause() {
+    if (G.cheatOpen) return;
+    if (G.phase === 'over') return;
+    if (G.paused) resumeGame();
+    else openPause(false);
+  }
+
+  function restartCurrentGame() {
+    if (G.phase === 'over') return;
+    G.paused = false;
+    G.pauseStarted = 0;
+    G.cheatOpen = false;
+    ui.pauseOverlay.hidden = true;
+    ui.cheatOverlay.hidden = true;
+    resetPauseOverlay();
+    newRound();
+    showToast('本局已重开 · 局数与比分保留', '', 1600);
+  }
+
+  function updateCheatRadiusLabel() {
+    ui.cheatRadius.value = G.throwRadius.toFixed(1);
+    ui.cheatRadiusValue.textContent = G.throwRadius.toFixed(1);
+  }
+
+  function setThrowRadius(value) {
+    const n = clamp(Number(value), 0.5, 4);
+    G.throwRadius = Math.round(n * 10) / 10;
+    updateCheatRadiusLabel();
+  }
+
+  function openCheat() {
+    if (!isLandscape() || G.cheatOpen || G.paused || G.phase === 'over') return;
+    G.cheatOpen = true;
+    G.paused = true;
+    G.pauseStarted = performance.now();
+    view.aim = null;
+    ui.pauseOverlay.hidden = true;
+    ui.cheatOverlay.hidden = false;
+    updateCheatRadiusLabel();
+    updateHUD();
+    setTimeout(() => ui.cheatResumeBtn.focus(), 40);
+  }
+
+  function closeCheat() {
+    if (!G.cheatOpen) return;
+    G.cheatOpen = false;
+    ui.cheatOverlay.hidden = true;
+    G.paused = false;
+    G.pauseStarted = 0;
+    if (G.turn === 'human' && G.phase === 'aim' && pointer.over) {
+      view.aim = { x: pointer.last.x, y: pointer.last.y, who: 'human' };
+    }
+    updateHUD();
+  }
+
+  function handleOrientationChange() {
+    if (!isLandscape() && G.cheatOpen) closeCheat();
+    if (!ui.pauseOverlay.hidden) {
+      ui.pauseResumeHint.textContent = isLandscape() ? 'P / Esc' : '点击按钮继续';
+    }
+    updateHUD();
   }
 
   /* ---------------- result overlay ---------------- */
@@ -1465,7 +1645,7 @@
 
   /* ---------------- input ---------------- */
   function canHumanAim() {
-    return G.phase === 'aim' && G.turn === 'human';
+    return !G.paused && !G.cheatOpen && G.phase === 'aim' && G.turn === 'human';
   }
 
   function boardPoint(e) {
@@ -1527,12 +1707,66 @@
     pointer.active = false;
   }
 
+  let cheatBuffer = '';
+
   function onKeyDown(e) {
-    if (e.code !== 'Space' || e.repeat) return;
-    if (!canHumanAim()) return;
-    e.preventDefault();
-    Sound.unlock();
-    humanThrow(view.aim ? { x: view.aim.x, y: view.aim.y } : { x: 9, y: 9 });
+    const key = e.key || '';
+
+    if (key === 'Escape') {
+      if (G.cheatOpen) { e.preventDefault(); closeCheat(); return; }
+      if (!ui.pauseOverlay.hidden) {
+        e.preventDefault();
+        if (pauseConfirmMode) updatePauseUI(false);
+        else resumeGame();
+        return;
+      }
+      if (isLandscape() && G.phase !== 'over') {
+        e.preventDefault();
+        openPause(false);
+      }
+      return;
+    }
+
+    if (!isLandscape()) return;
+    const target = e.target;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+
+    if (e.code === 'KeyP') {
+      e.preventDefault();
+      cheatBuffer = '';
+      togglePause();
+      return;
+    }
+    if (e.code === 'KeyR') {
+      e.preventDefault();
+      cheatBuffer = '';
+      if (G.cheatOpen || G.phase === 'over') return;
+      if (G.paused) updatePauseUI(true);
+      else openPause(true);
+      return;
+    }
+    if (e.code === 'Space') {
+      cheatBuffer = '';
+      if (!canHumanAim()) return;
+      e.preventDefault();
+      Sound.unlock();
+      humanThrow(view.aim ? { x: view.aim.x, y: view.aim.y } : { x: 9, y: 9 });
+      return;
+    }
+
+    // 横屏输入连续的 cheat 激活作弊面板
+    if (key.length === 1) {
+      if (/[a-z]/i.test(key)) {
+        cheatBuffer = (cheatBuffer + key.toLowerCase()).slice(-16);
+        if (cheatBuffer.endsWith('cheat')) {
+          cheatBuffer = '';
+          openCheat();
+        }
+      } else {
+        cheatBuffer = '';
+      }
+    }
   }
 
   /* ---------------- init / loop ---------------- */
@@ -1543,6 +1777,7 @@
     requestAnimationFrame(() => {
       resizeQueued = false;
       resizeCanvas();
+      handleOrientationChange();
     });
   }
 
@@ -1550,8 +1785,8 @@
   function frame(now) {
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
-    updateParticles(dt);
-    drawScene(now);
+    if (!G.paused) updateParticles(dt);
+    drawScene(G.paused ? G.pauseStarted : now);
     requestAnimationFrame(frame);
   }
 
@@ -1580,8 +1815,33 @@
       ui.nextInline.hidden = false;
     });
     ui.resetSeries.addEventListener('click', resetSeries);
+
+    for (const btn of [ui.pauseBtn, ui.pauseBtnSide]) {
+      btn.addEventListener('click', () => { Sound.ui(); togglePause(); });
+    }
+    for (const btn of [ui.restartBtn, ui.restartBtnSide]) {
+      btn.addEventListener('click', () => {
+        if (G.phase === 'over') return;
+        Sound.ui();
+        if (G.paused) updatePauseUI(true);
+        else openPause(true);
+      });
+    }
+    ui.pauseResumeBtn.addEventListener('click', resumeGame);
+    ui.pauseRestartBtn.addEventListener('click', () => updatePauseUI(true));
+    ui.pauseConfirmBtn.addEventListener('click', restartCurrentGame);
+    ui.pauseCancelBtn.addEventListener('click', () => updatePauseUI(false));
+    ui.cheatCloseBtn.addEventListener('click', closeCheat);
+    ui.cheatResumeBtn.addEventListener('click', closeCheat);
+    ui.cheatRadius.addEventListener('input', (e) => setThrowRadius(e.target.value));
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', scheduleResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleOrientationChange, 80));
+    const landscapeMq = window.matchMedia('(orientation: landscape)');
+    if (landscapeMq && landscapeMq.addEventListener) {
+      landscapeMq.addEventListener('change', () => setTimeout(handleOrientationChange, 80));
+    }
     if (window.ResizeObserver) {
       new ResizeObserver(scheduleResize).observe(ui.canvasShell);
     }
@@ -1594,6 +1854,8 @@
     G.round = series.round;
     G.humanColor = G.round % 2 === 1 ? E.BLACK : E.WHITE;
     G.aiColor = E.opposite(G.humanColor);
+    setThrowRadius(G.throwRadius);
+    ui.cheatDefaultLabel.textContent = '默认 ' + E.AIM_RING.toFixed(1);
     newRound();
     requestAnimationFrame(frame);
 
@@ -1605,6 +1867,10 @@
       finishMove,
       nextRound: advanceRound,
       reset: resetSeries,
+      pause: () => openPause(false),
+      resume: resumeGame,
+      restart: restartCurrentGame,
+      cheat: openCheat,
     };
   }
 

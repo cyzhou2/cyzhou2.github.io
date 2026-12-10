@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -57,8 +57,15 @@
           <span class="turn-pill" id="turnPill"><i class="mini-stone black" id="turnStone"></i><span id="turnText">你执黑</span></span>
         </div>
         <div class="meta-right">
-          <span>投掷 <b id="metaThrows">0</b></span>
-          <span>碰撞 <b id="metaCollisions">0</b></span>
+          <span class="meta-stats">投掷 <b id="metaThrows">0</b> 碰撞 <b id="metaCollisions">0</b></span>
+          <div class="meta-tools">
+            <button class="meta-btn" id="pauseBtn" type="button" aria-label="暂停" title="暂停 / 继续（P）">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6v12M15 6v12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+            </button>
+            <button class="meta-btn" id="restartBtn" type="button" aria-label="重开本局" title="重开本局（R）">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18.4 9A7 7 0 1 0 19 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.8 4.8V9h-4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -83,6 +90,17 @@
           <span class="eyebrow">当前对局</span>
           <span class="live-dot" id="liveDot"></span>
         </div>
+        <div class="compact-session" id="compactSession">
+          <span class="round-chip" id="compactRound">第 1 局</span>
+          <div class="compact-tools">
+            <button class="meta-btn" id="pauseBtnSide" type="button" aria-label="暂停" title="暂停 / 继续（P）">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6v12M15 6v12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+            </button>
+            <button class="meta-btn" id="restartBtnSide" type="button" aria-label="重开本局" title="重开本局（R）">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18.4 9A7 7 0 1 0 19 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.8 4.8V9h-4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
         <h2 id="statusTitle">轮到你</h2>
         <p class="status-sub" id="statusSub">瞄准任意位置——不必是交叉点。</p>
 
@@ -104,7 +122,10 @@
           <span>投掷</span>
           <small id="throwHint">移动鼠标瞄准</small>
         </button>
-        <p class="key-tip"><kbd>空格</kbd> 也可在准星处投掷</p>
+        <p class="key-tip">
+          <span class="portrait-hint">点击棋盘投掷 · 右上角暂停 / 重开</span>
+          <span class="landscape-hint"><kbd>空格</kbd> 投掷 · <kbd>P</kbd> 暂停 · <kbd>R</kbd> 重开</span>
+        </p>
       </section>
 
       <section class="panel rules-panel">
@@ -143,6 +164,44 @@
       </div>
       <button class="primary wide" id="nextRoundBtn"><span>下一局</span><small id="nextRoundHint">交换执色 · 你执白</small></button>
       <button class="text-btn" id="inspectBtn">先看看棋盘</button>
+    </div>
+  </div>
+
+  <div class="overlay pause-overlay" id="pauseOverlay" hidden>
+    <div class="pause-card" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <span class="eyebrow">PAUSED · 局内</span>
+      <h2 id="pauseTitle">游戏已暂停</h2>
+      <p id="pauseDesc">棋盘、投掷动画和 AI 都已冻结。</p>
+
+      <div id="pauseMenu">
+        <button class="primary wide" id="pauseResumeBtn"><span>继续游戏</span><small id="pauseResumeHint">P / Esc</small></button>
+        <button class="text-btn" id="pauseRestartBtn">重开本局</button>
+      </div>
+
+      <div id="pauseConfirm" hidden>
+        <p class="pause-warning">局数与累计比分保持不变。</p>
+        <button class="primary wide danger" id="pauseConfirmBtn"><span>确认重开</span><small>本局进度将丢弃</small></button>
+        <button class="text-btn" id="pauseCancelBtn">取消</button>
+      </div>
+
+      <p class="pause-shortcuts" id="pauseShortcuts">P / Esc 继续 · R 重开</p>
+    </div>
+  </div>
+
+  <div class="overlay cheat-overlay" id="cheatOverlay" hidden>
+    <div class="cheat-card" role="dialog" aria-modal="true" aria-labelledby="cheatTitle">
+      <div class="cheat-head">
+        <span class="eyebrow">CHEAT CODE</span>
+        <button class="cheat-close" id="cheatCloseBtn" type="button" aria-label="关闭作弊面板">×</button>
+      </div>
+      <h2 id="cheatTitle">投掷随机性</h2>
+      <p>打开作弊面板时游戏自动暂停。修改只在本页生效，刷新页面后恢复默认。</p>
+      <label class="cheat-row" for="cheatRadius">
+        <span>范围半径</span><b id="cheatRadiusValue">1.8</b><span>格</span>
+      </label>
+      <input class="cheat-slider" id="cheatRadius" type="range" min="0.5" max="4" step="0.1" value="1.8" />
+      <div class="cheat-scale"><span>0.5</span><span id="cheatDefaultLabel">默认 1.8</span><span>4.0</span></div>
+      <button class="primary wide" id="cheatResumeBtn"><span>返回游戏</span><small>关闭作弊面板</small></button>
     </div>
   </div>
 
