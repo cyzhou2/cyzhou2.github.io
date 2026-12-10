@@ -1,0 +1,153 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e12" />
+  <title>投掷五子棋 · Throw Gomoku</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23161c23'/%3E%3Cpath d='M12 17h24M12 24h24M12 31h24M17 12v24M24 12v24M31 12v24' stroke='%23e5c48e' stroke-opacity='.22'/%3E%3Ccircle cx='17' cy='17' r='6' fill='%230a0d11' stroke='%235e6a78'/%3E%3Ccircle cx='31' cy='31' r='6' fill='%23f5eddf' stroke='%23bda98a'/%3E%3Ccircle cx='35' cy='15' r='2.5' fill='%23e8b35c'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <div class="glow glow-a"></div>
+    <div class="glow glow-b"></div>
+    <div class="grain"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none">
+          <rect x="1" y="1" width="46" height="46" rx="12" fill="#161c23" stroke="#ffffff" stroke-opacity=".12"/>
+          <path d="M12 17h24M12 24h24M12 31h24M17 12v24M24 12v24M31 12v24" stroke="#e5c48e" stroke-opacity=".22" stroke-width="1"/>
+          <circle cx="17" cy="17" r="5.6" fill="#0a0d11" stroke="#5e6a78" stroke-width="1"/>
+          <circle cx="31" cy="31" r="5.6" fill="#f5eddf" stroke="#bda98a" stroke-width="1"/>
+          <circle cx="35" cy="15" r="2.2" fill="#e8b35c"/>
+          <path d="M28 22l4-4" stroke="#e8b35c" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="1.5 2.5"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>投掷五子棋</h1>
+        <p>THROW GOMOKU <span>·</span> 19 × 19</p>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <div class="score-pill" title="累计比分">
+        <span class="score-side"><i class="mini-stone black"></i><span>你</span><b id="scoreYou">0</b></span>
+        <span class="score-colon">:</span>
+        <span class="score-side"><b id="scoreAi">0</b><span>AI</span><i class="mini-stone white"></i></span>
+        <span class="draws" id="scoreDraws">和 0</span>
+      </div>
+      <button class="icon-btn" id="soundToggle" aria-label="切换音效" title="音效">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path id="soundIcon" d="M4 9.5v5h3.2L12 18V6L7.2 9.5H4Z" fill="currentColor" fill-opacity=".9"/>
+          <path id="soundWave" d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="board-card">
+      <div class="board-meta">
+        <div class="meta-left">
+          <span class="round-chip" id="roundChip">第 1 局</span>
+          <span class="turn-pill" id="turnPill"><i class="mini-stone black" id="turnStone"></i><span id="turnText">你执黑</span></span>
+        </div>
+        <div class="meta-right">
+          <span>投掷 <b id="metaThrows">0</b></span>
+          <span>碰撞 <b id="metaCollisions">0</b></span>
+        </div>
+      </div>
+
+      <div class="canvas-shell" id="canvasShell">
+        <canvas id="boardCanvas">你的浏览器需要支持 Canvas。</canvas>
+        <div class="canvas-tip" id="canvasTip">按住并移动瞄准 · 松开投掷</div>
+        <div class="toast" id="toast" role="status"></div>
+      </div>
+
+      <div class="board-foot">
+        <div class="legend">
+          <span class="dashed-ring" aria-hidden="true"></span>
+          <span>落点在圈内随机偏移，再吸附至最近交叉点</span>
+        </div>
+        <button class="next-inline" id="nextInline" hidden>下一局 →</button>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel status-panel">
+        <div class="panel-head">
+          <span class="eyebrow">当前对局</span>
+          <span class="live-dot" id="liveDot"></span>
+        </div>
+        <h2 id="statusTitle">轮到你</h2>
+        <p class="status-sub" id="statusSub">瞄准任意位置——不必是交叉点。</p>
+
+        <div class="matchup">
+          <div class="color-card active" id="youCard">
+            <div class="stone-disc black" id="youDisc"></div>
+            <div class="cc-text"><span>你</span><b id="youColor">黑棋</b></div>
+            <span class="first-tag" id="youFirst">先手</span>
+          </div>
+          <div class="vs">VS</div>
+          <div class="color-card" id="aiCard">
+            <div class="stone-disc white" id="aiDisc"></div>
+            <div class="cc-text"><span>AI</span><b id="aiColor">白棋</b></div>
+            <span class="first-tag" id="aiFirst">后手</span>
+          </div>
+        </div>
+
+        <button class="primary" id="throwBtn" disabled>
+          <span>投掷</span>
+          <small id="throwHint">移动鼠标瞄准</small>
+        </button>
+        <p class="key-tip"><kbd>空格</kbd> 也可在准星处投掷</p>
+      </section>
+
+      <section class="panel rules-panel">
+        <div class="panel-head">
+          <span class="eyebrow">投掷规则</span>
+          <span class="rule-no">五子 · 变体</span>
+        </div>
+        <ol class="rules">
+          <li><b>瞄准</b><span>准星不必对准交叉点。投出后，棋子会在虚线范围内随机偏移。</span></li>
+          <li><b>吸附</b><span>落点自动吸附到最近的交叉点；偏移越远，越可能偏离计划。</span></li>
+          <li><b>出界</b><span>若落点出了棋盘，本回合不计数，重新投掷。</span></li>
+          <li><b>碰撞</b><span>撞到已有棋子时，周围棋子会被震开，随后全部归位；你的棋子落在最近的空交叉点。</span></li>
+          <li><b>胜负</b><span>横、竖、斜任意方向连成五子即胜。每局结束交换黑白，比分累计。</span></li>
+        </ol>
+        <p class="ai-note"><span class="dot"></span>AI 按正常五子棋攻防计算目标，但同样要经受投掷偏差。</p>
+      </section>
+
+      <footer class="series-foot">
+        <div><span class="eyebrow">累计战绩</span><p id="seriesLine">你 0 胜 · AI 0 胜 · 和棋 0</p></div>
+        <button class="text-btn" id="resetSeries">重置比分</button>
+      </footer>
+    </aside>
+  </main>
+
+  <div class="overlay" id="resultOverlay" hidden>
+    <div class="result-card">
+      <div class="result-glow"></div>
+      <div class="result-kicker" id="resultKicker">第 1 局 · 你执黑</div>
+      <div class="result-medal" id="resultMedal"><span>胜</span></div>
+      <h2 id="resultTitle">你赢了</h2>
+      <p id="resultDesc">漂亮的五子连珠。</p>
+      <div class="result-score">
+        <div><span>你</span><b id="resultYou">1</b></div>
+        <i>:</i>
+        <div><b id="resultAi">0</b><span>AI</span></div>
+      </div>
+      <button class="primary wide" id="nextRoundBtn"><span>下一局</span><small id="nextRoundHint">交换执色 · 你执白</small></button>
+      <button class="text-btn" id="inspectBtn">先看看棋盘</button>
+    </div>
+  </div>
+
+  <script src="engine.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
+
