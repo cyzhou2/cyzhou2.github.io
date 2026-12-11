@@ -1773,6 +1773,202 @@ html[data-board-theme="wood"] .board-wrap {
   filter: drop-shadow(0 36px 48px rgba(0, 0, 0, 0.5));
 }
 
+/* — 手机竖屏：一次只显示 8×8 半盘 — */
+.mobile-universe-tabs,
+.mobile-cross-hint,
+.mobile-minimap,
+.mobile-file-labels {
+  display: none;
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .mobile-universe-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin: 0 0 7px;
+  }
+
+  .mobile-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--panel-deep) 70%, transparent);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: calc(12px * var(--fs));
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .mobile-tab b {
+    color: var(--cyan);
+    font-weight: 800;
+  }
+
+  .mobile-tab.active {
+    border-color: color-mix(in srgb, var(--cyan) 52%, transparent);
+    background: color-mix(in srgb, var(--cyan) 11%, var(--panel-deep));
+    color: var(--text);
+    box-shadow: 0 0 16px color-mix(in srgb, var(--cyan) 12%, transparent);
+  }
+
+  .mobile-tab-count {
+    display: none;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--violet);
+    color: #171020;
+    font-size: calc(9px * var(--fs));
+    line-height: 17px;
+    text-align: center;
+    font-weight: 800;
+  }
+
+  .mobile-tab-count:not(:empty) { display: inline-block; }
+
+  .mobile-cross-hint {
+    display: block;
+    width: 100%;
+    margin: 0 0 7px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--violet) 38%, transparent);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--violet) 9%, transparent);
+    color: var(--violet);
+    font-family: inherit;
+    font-size: calc(11.5px * var(--fs));
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .mobile-cross-hint.hidden { display: none !important; }
+
+  .board-frame {
+    width: min(100%, max(240px, calc(100dvh - 260px)));
+    grid-template-columns: 1fr;
+  }
+
+  .fiction { display: none !important; }
+  .board-shell { min-width: 0; }
+  .universe-labels, .file-labels { display: none; }
+
+  .mobile-file-labels {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    padding-left: 17px;
+    margin-top: 3px;
+    color: var(--dim);
+    font-size: calc(8px * var(--fs));
+    line-height: 1;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .board-wrap {
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  /* 内部仍是完整 16×8，只是把视口裁成 8×8；所有棋子和 SVG 坐标保持不变。 */
+  .board {
+    width: 200%;
+    height: 100%;
+    right: auto;
+    left: 0;
+  }
+
+  html[data-mobile-half="right"] .board { left: -100%; }
+
+  .fx-layer {
+    width: 200%;
+    height: 100%;
+    right: auto;
+    left: 0;
+  }
+
+  html[data-mobile-half="right"] .fx-layer { left: -100%; }
+
+  .piece-layer,
+  .ghost-layer {
+    width: 200%;
+    right: auto;
+    left: 0;
+  }
+
+  html[data-mobile-half="right"] .piece-layer,
+  html[data-mobile-half="right"] .ghost-layer { left: -100%; }
+
+  .mobile-minimap {
+    display: block;
+    position: relative;
+    width: min(220px, 62%);
+    aspect-ratio: 2 / 1;
+    margin: 8px auto 2px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--panel-deep) 82%, transparent);
+    box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.3);
+  }
+
+  .mobile-minimap canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .mini-side {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 50%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .mini-side.left { left: 0; border-radius: 8px 0 0 8px; }
+  .mini-side.right { right: 0; border-radius: 0 8px 8px 0; }
+
+  .mini-side.active {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--cyan) 55%, transparent);
+  }
+
+  .mini-label {
+    position: absolute;
+    bottom: 2px;
+    z-index: 1;
+    color: rgba(255, 216, 168, 0.62);
+    font-size: calc(8px * var(--fs));
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  .mini-label.left { left: 5px; }
+  .mini-label.right { right: 5px; }
+
+  .status-strip { margin-top: 8px; }
+  .hint-bar { margin-top: 7px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

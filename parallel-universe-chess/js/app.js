@@ -22,6 +22,11 @@
     pieceLayer: $('pieceLayer'),
     ghostLayer: $('ghostLayer'),
     ambientCanvas: $('ambientCanvas'),
+    mobileTabs: $('mobileTabs'),
+    mobileCrossBtn: $('mobileCrossBtn'),
+    mobileMiniMap: $('mobileMiniMap'),
+    miniMapCanvas: $('miniMapCanvas'),
+    mobileFileLabels: $('mobileFileLabels'),
     linkLayer: $('linkLayer'),
     pathLayer: $('pathLayer'),
     dangerLayer: $('dangerLayer'),
@@ -89,6 +94,9 @@
     hoverMove: null,
     lastMove: null,
     viewFlipped: false,
+    mobilePortrait: false,
+    mobileHalf: 0,
+    mobileRaf: 0,
     autoFlip: true,
     sound: true,
     boardTheme: 'wood',
@@ -271,6 +279,25 @@
     };
   }
 
+  const MOBILE_MQ = '(max-width: 720px) and (orientation: portrait)';
+
+  function isPortraitMobile() {
+    return !!(window.matchMedia && window.matchMedia(MOBILE_MQ).matches);
+  }
+
+  // 手机竖屏按“显示出来的左/右半盘”切页；viewFlipped 已经体现在 dispX 里。
+  function displayHalfOfSq(sq) {
+    return dispX(E.xOf(sq)) < 8 ? 0 : 1;
+  }
+
+  function universeAtHalf(half) {
+    return ui.viewFlipped ? 1 - half : half;
+  }
+
+  function universeName(u) {
+    return u === 0 ? '左宇宙 α' : '右宇宙 β';
+  }
+
   function setVar(name, value) {
     document.documentElement.style.setProperty(name, value);
   }
@@ -428,6 +455,7 @@
   }
 
   function highlightAll() {
+    if (ui.mobilePortrait !== isPortraitMobile()) updateMobileView();
     clearBoardMarks();
 
     if (ui.lastMove) {
@@ -489,6 +517,228 @@
       addCellClass(ui.hoverMove.to, 'hover-cell');
       addCellClass(ui.hoverMove.tTo, 'hover-cell');
     }
+
+    if (ui.mobilePortrait) updateMobileUI();
+    else scheduleMobileUI();
+  }
+
+  function scheduleMobileUI() {
+    if (!ui.mobilePortrait) return;
+    if (ui.mobileRaf) cancelAnimationFrame(ui.mobileRaf);
+    ui.mobileRaf = requestAnimationFrame(() => {
+      ui.mobileRaf = 0;
+      updateMobileUI();
+    });
+  }
+
+  function updateMobileUI() {
+    if (!ui.mobilePortrait) return;
+    updateMobileTabs();
+    updateMobileFileLabels();
+    updateMobileCrossHint();
+    renderMiniMap();
+  }
+
+  function updateMobileFileLabels() {
+    if (!ui.mobilePortrait || !el.mobileFileLabels) return;
+    const spans = [];
+    const start = ui.mobileHalf * 8;
+    for (let col = 0; col < 8; col++) {
+      const display = start + col;
+      const x = ui.viewFlipped ? 15 - display : display;
+      spans.push('<span>' + E.FILES[x & 7] + '</span>');
+    }
+    el.mobileFileLabels.innerHTML = spans.join('');
+  }
+
+  function updateMobileTabs() {
+    if (!el.mobileTabs) return;
+    const tabs = el.mobileTabs.querySelectorAll('.mobile-tab');
+    const leftU = universeAtHalf(0);
+    const rightU = universeAtHalf(1);
+    const selected = ui.selectedId;
+    const cross = [0, 0];
+    if (selected != null && ui.state.alive[selected]) {
+      const fromHalf = displayHalfOfSq(ui.state.pos[selected]);
+      for (const m of ui.legalForSelected) {
+        const half = displayHalfOfSq(m.to);
+        if (half !== fromHalf) cross[half]++;
+      }
+    }
+    const universes = [leftU, rightU];
+    const labels = el.mobileMiniMap ? el.mobileMiniMap.querySelectorAll('.mini-label') : [];
+    const sides = el.mobileMiniMap ? el.mobileMiniMap.querySelectorAll('.mini-side') : [];
+    tabs.forEach((tab, i) => {
+      const u = universes[i];
+      const label = tab.querySelector('.mobile-tab-label');
+      if (label) {
+        label.innerHTML = (u === 0 ? '左宇宙' : '右宇宙') + ' <b>' + (u === 0 ? 'α' : 'β') + '</b>';
+      }
+      const count = tab.querySelector('.mobile-tab-count');
+      if (count) count.textContent = cross[i] ? String(cross[i]) : '';
+      tab.classList.toggle('active', i === ui.mobileHalf);
+      tab.setAttribute('aria-selected', i === ui.mobileHalf ? 'true' : 'false');
+    });
+    labels.forEach((label, i) => {
+      label.textContent = universes[i] === 0 ? 'α' : 'β';
+    });
+    sides.forEach((side, i) => {
+      side.classList.toggle('active', i === ui.mobileHalf);
+      side.setAttribute('aria-label', '查看' + universeName(universes[i]));
+    });
+  }
+
+  function updateMobileCrossHint() {
+    if (!el.mobileCrossBtn) return;
+    let show = false;
+    const selected = ui.selectedId;
+    if (ui.mobilePortrait && selected != null && ui.state.alive[selected]) {
+      const fromHalf = displayHalfOfSq(ui.state.pos[selected]);
+      const other = 1 - ui.mobileHalf;
+      let count = 0;
+      for (const m of ui.legalForSelected) {
+        if (displayHalfOfSq(m.to) === other) count++;
+      }
+      if (fromHalf !== other && count > 0) {
+        el.mobileCrossBtn.dataset.half = String(other);
+        el.mobileCrossBtn.textContent =
+          '跨半落点在' + universeName(universeAtHalf(other)) + ' · ' + count + ' 个 →';
+        show = true;
+      }
+    }
+    el.mobileCrossBtn.classList.toggle('hidden', !show);
+  }
+
+  function setMobileHalf(half, silent) {
+    if (!ui.mobilePortrait) return;
+    half = half ? 1 : 0;
+    if (half === ui.mobileHalf) return;
+    ui.mobileHalf = half;
+    document.documentElement.dataset.mobileHalf = half ? 'right' : 'left';
+    highlightAll();
+    renderTwinLink();
+    renderGhosts();
+    updateMobileUI();
+    if (!silent) {
+      const selectedOff = ui.selectedId != null && ui.state.alive[ui.selectedId] &&
+        displayHalfOfSq(ui.state.pos[ui.selectedId]) !== half;
+      setHint('已切到' + universeName(universeAtHalf(half)) +
+        (selectedOff ? '；你选的棋子在另一侧，点亮的格子是它的落点。' : '。'));
+    }
+  }
+
+  function renderMiniMap() {
+    if (!ui.mobilePortrait || !el.miniMapCanvas) return;
+    const rect = el.miniMapCanvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 5) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(rect.width * dpr);
+    const ph = Math.round(rect.height * dpr);
+    if (el.miniMapCanvas.width !== pw || el.miniMapCanvas.height !== ph) {
+      el.miniMapCanvas.width = pw;
+      el.miniMapCanvas.height = ph;
+    }
+    const ctx = el.miniMapCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rect.width;
+    const H = rect.height;
+    const cw = W / 16;
+    const ch = H / 8;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(18, 13, 9, 0.84)';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 16; x++) {
+        if (((x + y) & 1) === 0) continue;
+        ctx.fillStyle = 'rgba(232, 195, 145, 0.075)';
+        ctx.fillRect(x * cw, y * ch, cw, ch);
+      }
+    }
+
+    ctx.fillStyle = 'rgba(255, 193, 122, 0.09)';
+    ctx.fillRect(ui.mobileHalf ? W / 2 : 0, 0, W / 2, H);
+    ctx.strokeStyle = 'rgba(255, 208, 155, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ui.mobileHalf ? W / 2 + 0.5 : 0.5, 0.5, W / 2 - 1, H - 1);
+    ctx.strokeStyle = 'rgba(255, 214, 166, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0);
+    ctx.lineTo(W / 2, H);
+    ctx.stroke();
+
+    const p = ui.state;
+    const last = ui.lastMove;
+    if (last) {
+      ctx.strokeStyle = 'rgba(255, 190, 95, 0.8)';
+      ctx.lineWidth = 1;
+      for (const sq of [last.from, last.to, last.tFrom, last.tTo]) {
+        const x = dispX(E.xOf(sq));
+        const y = dispY(E.yOf(sq));
+        ctx.strokeRect(x * cw + 1, y * ch + 1, cw - 2, ch - 2);
+      }
+    }
+
+    const radius = Math.max(1.3, Math.min(2.8, cw * 0.2));
+    for (let id = 0; id < 64; id++) {
+      if (!p.alive[id]) continue;
+      const x = dispX(E.xOf(p.pos[id]));
+      const y = dispY(E.yOf(p.pos[id]));
+      const cx = (x + 0.5) * cw;
+      const cy = (y + 0.5) * ch;
+      const king = p.type[id] === E.KING;
+      ctx.beginPath();
+      ctx.arc(cx, cy, king ? radius * 1.2 : radius, 0, Math.PI * 2);
+      ctx.fillStyle = p.color[id] === E.WHITE ? 'rgba(255, 243, 226, 0.92)' : 'rgba(31, 22, 15, 0.96)';
+      ctx.fill();
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = p.color[id] === E.WHITE ? 'rgba(110, 65, 30, 0.65)' : 'rgba(255, 220, 180, 0.55)';
+      ctx.stroke();
+      if (king) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * 1.8, 0, Math.PI * 2);
+        ctx.strokeStyle = p.color[id] === E.WHITE ? 'rgba(255, 235, 200, 0.55)' : 'rgba(255, 190, 130, 0.4)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+    }
+
+    const sel = ui.selectedId;
+    if (sel != null && p.alive[sel]) {
+      const ring = (id, color) => {
+        const x = dispX(E.xOf(p.pos[id]));
+        const y = dispY(E.yOf(p.pos[id]));
+        ctx.beginPath();
+        ctx.arc((x + 0.5) * cw, (y + 0.5) * ch, Math.max(3, radius * 2.2), 0, Math.PI * 2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      };
+      ring(sel, 'rgba(94, 231, 255, 0.95)');
+      const twinId = p.twin[sel];
+      if (twinId >= 0 && p.alive[twinId]) ring(twinId, 'rgba(196, 181, 253, 0.9)');
+    }
+  }
+
+  function updateMobileView() {
+    const next = isPortraitMobile();
+    const changed = next !== ui.mobilePortrait;
+    ui.mobilePortrait = next;
+    document.documentElement.dataset.mobileView = next ? 'half' : 'full';
+    if (next) {
+      if (ui.selectedId != null && ui.state.alive[ui.selectedId]) {
+        ui.mobileHalf = displayHalfOfSq(ui.state.pos[ui.selectedId]);
+      }
+      document.documentElement.dataset.mobileHalf = ui.mobileHalf ? 'right' : 'left';
+    } else {
+      document.documentElement.dataset.mobileHalf = 'left';
+    }
+    requestAnimationFrame(() => {
+      updatePieceSize();
+      if (ui.state) scheduleMobileUI();
+    });
+    if (changed) updateMobileUI();
   }
 
   function svgPoint(sq) {
@@ -683,6 +933,13 @@
     ui.legalForSelected = ui.allMoves.filter((m) => m.id === id);
     ui.pseudoForSelected = E.generatePseudoMoves(p, p.turn).filter((m) => m.id === id);
     ui.hoverMove = null;
+    if (ui.mobilePortrait) {
+      const half = displayHalfOfSq(p.pos[id]);
+      if (half !== ui.mobileHalf) {
+        ui.mobileHalf = half;
+        document.documentElement.dataset.mobileHalf = half ? 'right' : 'left';
+      }
+    }
     highlightAll();
     renderTwinLink();
     renderGhosts();
@@ -921,6 +1178,13 @@
     if (epoch !== ui.epoch) return;
 
     syncPieces(true);
+    if (ui.mobilePortrait) {
+      const destHalf = displayHalfOfSq(move.to);
+      if (destHalf !== ui.mobileHalf) {
+        ui.mobileHalf = destHalf;
+        document.documentElement.dataset.mobileHalf = destHalf ? 'right' : 'left';
+      }
+    }
     ui.busy = false;
     refreshStatusUI();
 
@@ -936,7 +1200,7 @@
 
     if (isPve() && ui.state.turn === ui.aiColor) {
       triggerAI();
-    } else if (!isPve() && ui.autoFlip && !opts.noFlip) {
+    } else if (!isPve() && ui.autoFlip && !opts.noFlip && !ui.mobilePortrait) {
       clearTimeout(ui.flipTimer);
       ui.busy = true;
       const flipEpoch = ui.epoch;
@@ -1550,7 +1814,7 @@
     el.resignModal.classList.add('hidden');
     ui.gameOver = null;
     ui.state = E.cloneState(entry.state);
-    if (!isPve() && ui.autoFlip) ui.viewFlipped = ui.state.turn === E.BLACK;
+    if (!isPve() && ui.autoFlip && !ui.mobilePortrait) ui.viewFlipped = ui.state.turn === E.BLACK;
     ui.lastMove = ui.history.length ? ui.history[ui.history.length - 1].move : null;
     ui.selectedId = null;
     ui.legalForSelected = [];
@@ -2015,6 +2279,22 @@
     el.confirmResignBtn.addEventListener('click', confirmResign);
     el.cancelResignBtn.addEventListener('click', cancelResign);
 
+    if (el.mobileTabs) {
+      el.mobileTabs.querySelectorAll('.mobile-tab').forEach((btn) => {
+        btn.addEventListener('click', () => setMobileHalf(Number(btn.dataset.half)));
+      });
+    }
+    if (el.mobileMiniMap) {
+      el.mobileMiniMap.querySelectorAll('.mini-side').forEach((btn) => {
+        btn.addEventListener('click', () => setMobileHalf(Number(btn.dataset.half)));
+      });
+    }
+    if (el.mobileCrossBtn) {
+      el.mobileCrossBtn.addEventListener('click', () => {
+        setMobileHalf(Number(el.mobileCrossBtn.dataset.half));
+      });
+    }
+
     el.soundBtn.addEventListener('click', () => {
       ui.sound = !ui.sound;
       saveSettings();
@@ -2067,9 +2347,22 @@
       else if (k === 'r') openRules();
     });
 
-    window.addEventListener('resize', updatePieceSize);
+    const onViewportResize = () => {
+      updatePieceSize();
+      updateMobileView();
+      if (ui.mobilePortrait) updateMobileUI();
+    };
+    window.addEventListener('resize', onViewportResize);
+    window.addEventListener('orientationchange', () => {
+      setTimeout(updateMobileView, 140);
+    });
+    if (window.matchMedia) {
+      const mq = window.matchMedia(MOBILE_MQ);
+      if (mq.addEventListener) mq.addEventListener('change', updateMobileView);
+      else if (mq.addListener) mq.addListener(updateMobileView);
+    }
     if (window.ResizeObserver) {
-      const ro = new ResizeObserver(updatePieceSize);
+      const ro = new ResizeObserver(() => { updatePieceSize(); scheduleMobileUI(); });
       ro.observe(el.board);
     }
   }
@@ -2091,6 +2384,7 @@
     applyBoardTheme(ui.boardTheme, false);
     applyFontSize(ui.fontSize, false);
     initAmbient();
+    updateMobileView();
     buildBoard();
     buildLabels();
     syncPieces(true);
@@ -2125,7 +2419,9 @@
       setTimeout(triggerAI, 900);
     }
 
-    setHint('先点一个棋子。亮起的格子是合法落点；紫色虚线格是它“平行自我”的落点。');
+    setHint(ui.mobilePortrait
+      ? '手机竖屏一次显示一个 8×8 宇宙；点上方标签或小地图切换。跨半落点会给出提示。'
+      : '先点一个棋子。亮起的格子是合法落点；紫色虚线格是它“平行自我”的落点。');
   }
 
   if (document.readyState === 'loading') {

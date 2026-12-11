@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#120d0a">
   <title>平行宇宙棋 · Parallel Universes Chess</title>
-  <link rel="stylesheet" href="css/style.css?v=1.2.1">
+  <link rel="stylesheet" href="css/style.css?v=1.3.0">
 </head>
 <body>
   <div class="starfield" aria-hidden="true"></div>
@@ -29,6 +29,18 @@
 
   <main class="layout">
     <section class="board-column">
+      <div class="mobile-universe-tabs" id="mobileTabs" role="tablist" aria-label="切换宇宙半盘">
+        <button class="mobile-tab active" type="button" role="tab" aria-selected="true" data-half="0">
+          <span class="mobile-tab-label">左宇宙 <b>α</b></span>
+          <span class="mobile-tab-count"></span>
+        </button>
+        <button class="mobile-tab" type="button" role="tab" aria-selected="false" data-half="1">
+          <span class="mobile-tab-label">右宇宙 <b>β</b></span>
+          <span class="mobile-tab-count"></span>
+        </button>
+      </div>
+      <button class="mobile-cross-hint hidden" id="mobileCrossBtn" type="button"></button>
+
       <div class="board-frame">
         <div class="fiction fiction-left" aria-hidden="true">
           <span>虚 构 空 间</span>
@@ -71,12 +83,21 @@
             </div>
           </div>
 
+          <div class="mobile-file-labels" id="mobileFileLabels" aria-hidden="true"></div>
           <div class="file-labels" id="fileLabels" aria-hidden="true"></div>
         </div>
 
         <div class="fiction fiction-right" aria-hidden="true">
           <span>虚 构 空 间</span>
         </div>
+      </div>
+
+      <div class="mobile-minimap" id="mobileMiniMap" aria-label="双宇宙小地图">
+        <canvas id="miniMapCanvas" aria-hidden="true"></canvas>
+        <button class="mini-side left active" type="button" data-half="0" aria-label="查看左宇宙"></button>
+        <button class="mini-side right" type="button" data-half="1" aria-label="查看右宇宙"></button>
+        <span class="mini-label left">α</span>
+        <span class="mini-label right">β</span>
       </div>
 
       <div class="status-strip">
@@ -178,7 +199,7 @@
           <button id="flipBtn2" class="secondary-btn" type="button">翻转棋盘</button>
           <button id="rulesBtn2" class="secondary-btn" type="button">规则说明</button>
         </div>
-        <div class="version-note">规则 v1.2 · 含王车易位 / 过路兵 · 吃一子双生同灭</div>
+        <div class="version-note">规则 v1.3 · 含王车易位 / 过路兵 · 手机竖屏半盘</div>
         <button id="demoBtn" class="text-btn demo-link" type="button">看一次跨线示例 →</button>
       </div>
 
@@ -310,6 +331,6 @@
 
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
-  <script src="js/app.js?v=1.2.1"></script>
+  <script src="js/app.js?v=1.3.0"></script>
 </body>
 </html>
