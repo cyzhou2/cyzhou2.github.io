@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#120d0a">
   <title>平行宇宙棋 · Parallel Universes Chess</title>
-  <link rel="stylesheet" href="css/style.css?v=1.5.2">
+  <link rel="stylesheet" href="css/style.css?v=1.6.0">
 </head>
 <body>
   <div class="starfield" aria-hidden="true"></div>
@@ -29,6 +29,8 @@
       <button id="musicBtn" class="icon-btn portrait-only" type="button" title="音乐开关" aria-label="音乐开关" aria-pressed="false">♪</button>
     </div>
   </header>
+
+  <div class="mobile-hintbar portrait-only" id="mobileHintBar" role="status" aria-live="polite">点棋子选中，再点落点；也可以直接拖动棋子。</div>
 
   <main class="layout">
     <section class="board-column">
@@ -195,7 +197,7 @@
           <button id="flipBtn2" class="secondary-btn" type="button">翻转棋盘</button>
           <button id="rulesBtn2" class="secondary-btn" type="button">规则说明</button>
         </div>
-        <div class="version-note">规则 v1.3 · 界面 v1.5.2 · 含王车易位 / 过路兵 · 手机竖屏圆柱视窗</div>
+        <div class="version-note">规则 v1.6 · 含王车易位 / 过路兵 · 手机竖屏圆柱视窗</div>
         <button id="demoBtn" class="text-btn demo-link" type="button">看一次跨线示例 →</button>
       </div>
 
@@ -391,6 +393,6 @@
 
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
-  <script src="js/app.js?v=1.5.2"></script>
+  <script src="js/app.js?v=1.6.0"></script>
 </body>
 </html>

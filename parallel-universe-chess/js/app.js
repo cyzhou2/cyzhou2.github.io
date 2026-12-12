@@ -23,6 +23,7 @@
     ghostLayer: $('ghostLayer'),
     ambientCanvas: $('ambientCanvas'),
     mobileTurn: $('mobileTurn'),
+    mobileHintBar: $('mobileHintBar'),
     mobileToast: $('mobileToast'),
     mobileArrows: $('mobileArrows'),
     mobileViewLabel: $('mobileViewLabel'),
@@ -128,6 +129,8 @@
     viewTurning: false,
     viewTurnTimer: 0,
     viewTurnResolve: null,
+    drag: null,
+    suppressClick: false,
     toastTimer: 0,
     autoFlip: true,
     sound: true,
@@ -592,11 +595,13 @@
   }
 
   function showMobileToast(text) {
-    if (!ui.mobilePortrait || !el.mobileToast) return;
-    el.mobileToast.textContent = text;
-    el.mobileToast.classList.remove('hidden');
+    if (!ui.mobilePortrait || !el.mobileHintBar) return;
+    el.mobileHintBar.textContent = text;
+    el.mobileHintBar.classList.remove('flash');
+    void el.mobileHintBar.offsetWidth;
+    el.mobileHintBar.classList.add('flash');
     clearTimeout(ui.toastTimer);
-    ui.toastTimer = setTimeout(() => el.mobileToast.classList.add('hidden'), 2600);
+    ui.toastTimer = setTimeout(() => el.mobileHintBar.classList.remove('flash'), 420);
   }
 
   function renderMobileView(hint) {
@@ -1033,10 +1038,122 @@
   }
 
   function onBoardClick(event) {
+    if (ui.suppressClick) {
+      ui.suppressClick = false;
+      return;
+    }
     const cell = event.target.closest('.cell');
     if (!cell) return;
     const sq = Number(cell.dataset.sq);
     handleCellClick(sq);
+  }
+
+  function clearDragStyles() {
+    const d = ui.drag;
+    if (d) {
+      if (d.ghost) d.ghost.remove();
+      if (d.source) d.source.classList.remove('drag-source');
+      if (d.over) d.over.classList.remove('drag-over');
+    }
+    ui.drag = null;
+    document.body.classList.remove('dragging-piece');
+  }
+
+  function dragMoveAt(clientX, clientY) {
+    const cell = document.elementFromPoint(clientX, clientY);
+    return cell ? cell.closest('.cell') : null;
+  }
+
+  function updateDragOver(clientX, clientY) {
+    const d = ui.drag;
+    if (!d) return;
+    if (d.over) d.over.classList.remove('drag-over');
+    d.over = null;
+    const cell = dragMoveAt(clientX, clientY);
+    if (!cell) return;
+    const sq = Number(cell.dataset.sq);
+    const move = ui.legalForSelected.find((m) => m.to === sq || m.tTo === sq);
+    if (move) {
+      cell.classList.add('drag-over');
+      d.over = cell;
+    }
+  }
+
+  function onBoardPointerDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (ui.replay.active || ui.paused || ui.busy || ui.thinking ||
+        ui.pendingPromo || ui.gameOver || ui.viewTurning) return;
+    const cell = event.target.closest('.cell');
+    if (!cell) return;
+    const sq = Number(cell.dataset.sq);
+    const p = ui.state;
+    const id = p.board[sq];
+    if (id < 0 || p.color[id] !== p.turn || !isHumanTurn()) return;
+    ui.drag = {
+      id, sq, startX: event.clientX, startY: event.clientY,
+      x: event.clientX, y: event.clientY, pointerId: event.pointerId,
+      moved: false, ghost: null, source: null, over: null,
+    };
+  }
+
+  function onBoardPointerMove(event) {
+    const d = ui.drag;
+    if (!d || event.pointerId !== d.pointerId) return;
+    d.x = event.clientX;
+    d.y = event.clientY;
+    if (!d.moved && Math.hypot(d.x - d.startX, d.y - d.startY) < 7) return;
+    if (!d.moved) {
+      d.moved = true;
+      if (ui.selectedId !== d.id) selectPiece(d.id);
+      d.source = ui.pieceEls.get(d.id);
+      if (d.source) d.source.classList.add('drag-source');
+      const src = ui.pieceEls.get(d.id);
+      if (src) {
+        const ghost = src.cloneNode(true);
+        ghost.classList.remove('selected-piece', 'twin-highlight', 'in-check', 'blocker', 'dying', 'drag-source');
+        ghost.classList.add('drag-piece');
+        ghost.style.left = d.x + 'px';
+        ghost.style.top = d.y + 'px';
+        document.body.appendChild(ghost);
+        d.ghost = ghost;
+      }
+      document.body.classList.add('dragging-piece');
+    }
+    event.preventDefault();
+    if (d.ghost) {
+      d.ghost.style.left = d.x + 'px';
+      d.ghost.style.top = d.y + 'px';
+    }
+    updateDragOver(d.x, d.y);
+  }
+
+  function onBoardPointerUp(event) {
+    const d = ui.drag;
+    if (!d || event.pointerId !== d.pointerId) return;
+    d.x = event.clientX;
+    d.y = event.clientY;
+    const moved = d.moved;
+    const dropCell = dragMoveAt(d.x, d.y);
+    const dropSq = dropCell ? Number(dropCell.dataset.sq) : null;
+    clearDragStyles();
+    if (!moved) return;
+    event.preventDefault();
+    ui.suppressClick = true;
+    setTimeout(() => { ui.suppressClick = false; }, 350);
+    if (dropSq == null || dropSq === d.sq) return;
+    const move = ui.legalForSelected.find((m) => m.to === dropSq || m.tTo === dropSq);
+    if (move) {
+      if (move.promotion) openPromotion(move);
+      else performMove(move);
+      return;
+    }
+    handleCellClick(dropSq);
+  }
+
+  function onBoardPointerCancel(event) {
+    const d = ui.drag;
+    if (!d || event.pointerId !== d.pointerId) return;
+    clearDragStyles();
   }
 
   function onBoardOver(event) {
@@ -2433,6 +2550,10 @@
   /* — 事件绑定 — */
   function bindEvents() {
     el.board.addEventListener('click', onBoardClick);
+    el.board.addEventListener('pointerdown', onBoardPointerDown);
+    window.addEventListener('pointermove', onBoardPointerMove, { passive: false });
+    window.addEventListener('pointerup', onBoardPointerUp);
+    window.addEventListener('pointercancel', onBoardPointerCancel);
     el.board.addEventListener('mouseover', onBoardOver);
     el.board.addEventListener('mouseout', onBoardOut);
 

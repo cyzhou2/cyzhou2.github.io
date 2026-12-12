@@ -276,6 +276,85 @@
     return out;
   }
 
+  // 补充 a/h 外圈接缝：平面扫描只能覆盖左右宇宙中间接缝，
+  // 左 a↔右 h 的外圈移动需要单独按圆柱坐标扫描。
+  function wrappedTargets(state, id) {
+    const out = [];
+    const seen = new Set();
+    const fx = xOf(state.pos[id]);
+    const fy = yOf(state.pos[id]);
+    const kind = state.type[id];
+    const add = (tx, ty) => {
+      if (!inBoard(tx, ty)) return false;
+      const to = sq(tx, ty);
+      if (to === state.pos[id] || seen.has(to)) return false;
+      const occupant = state.board[to];
+      if (occupant !== EMPTY) {
+        if (state.color[occupant] === state.color[id]) return false;
+        if (state.type[occupant] === KING) return false;
+        seen.add(to);
+        out.push(to);
+        return true;
+      }
+      seen.add(to);
+      out.push(to);
+      return false;
+    };
+
+    if (kind === PAWN) {
+      const dir = pawnDir(state.color[id]);
+      const ty = fy + dir;
+      if (inBoard(0, ty)) {
+        for (const ddx of [-1, 1]) {
+          const tx = (fx + ddx + W) % W;
+          const occupant = state.board[sq(tx, ty)];
+          if (occupant !== EMPTY && state.color[occupant] !== state.color[id] &&
+              state.type[occupant] !== KING) add(tx, ty);
+        }
+      }
+      return out;
+    }
+
+    if (kind === KNIGHT || kind === KING) {
+      const deltas = kind === KNIGHT ? KNIGHT_DELTAS : KING_DELTAS;
+      for (const [dx, dy] of deltas) {
+        const tx = (fx + dx + W) % W;
+        const ty = fy + dy;
+        if (inBoard(tx, ty)) add(tx, ty);
+      }
+      return out;
+    }
+
+    const dirs = kind === BISHOP ? BISHOP_DIRS
+      : kind === ROOK ? ROOK_DIRS
+      : QUEEN_DIRS;
+    for (const [dx, dy] of dirs) {
+      let x = fx;
+      let y = fy;
+      for (let step = 0; step < W; step++) {
+        x = (x + dx + W) % W;
+        y += dy;
+        if (y < 0 || y >= H) break;
+        if (x === fx && y === fy) break;
+        const capture = add(x, y);
+        if (capture || state.board[sq(x, y)] !== EMPTY) break;
+      }
+    }
+    return out;
+  }
+
+  function mergedTargets(state, id) {
+    const out = pieceTargets(state, id);
+    const seen = new Set(out);
+    for (const to of wrappedTargets(state, id)) {
+      if (!seen.has(to)) {
+        seen.add(to);
+        out.push(to);
+      }
+    }
+    return out;
+  }
+
   function castleInfo(state, kingId, wing) {
     const side = state.color[kingId];
     const twinId = state.twin[kingId];
@@ -435,7 +514,7 @@
       const from = state.pos[id];
       const tFrom = state.pos[twinId];
       const fx = xOf(from), fy = yOf(from);
-      const targets = pieceTargets(state, id);
+      const targets = mergedTargets(state, id);
       for (const to of targets) {
         const tx = xOf(to), ty = yOf(to);
         if (to === tFrom) continue; // 不能落在平行自我当前格
@@ -602,6 +681,11 @@
     return { state: s, captured };
   }
 
+  function wrappedDx(px, tx) {
+    const d = Math.abs(px - tx);
+    return Math.min(d, W - d);
+  }
+
   function isSquareAttacked(state, tx, ty, bySide) {
     for (let id = 0; id < 64; id++) {
       if (!state.alive[id] || state.color[id] !== bySide) continue;
@@ -610,16 +694,16 @@
       const kind = state.type[id];
       if (kind === PAWN) {
         const dir = pawnDir(bySide);
-        if (py + dir === ty && Math.abs(px - tx) === 1) return true;
+        if (py + dir === ty && wrappedDx(px, tx) === 1) return true;
         continue;
       }
       if (kind === KNIGHT) {
-        const dx = Math.abs(px - tx), dy = Math.abs(py - ty);
+        const dx = wrappedDx(px, tx), dy = Math.abs(py - ty);
         if ((dx === 1 && dy === 2) || (dx === 2 && dy === 1)) return true;
         continue;
       }
       if (kind === KING) {
-        if (Math.max(Math.abs(px - tx), Math.abs(py - ty)) === 1) return true;
+        if (Math.max(wrappedDx(px, tx), Math.abs(py - ty)) === 1) return true;
         continue;
       }
       const dirs = kind === BISHOP ? BISHOP_DIRS
@@ -628,7 +712,9 @@
       for (let d = 0; d < dirs.length; d++) {
         let x = px + dirs[d][0];
         let y = py + dirs[d][1];
-        while (inBoard(x, y)) {
+        for (let step = 0; step < W; step++) {
+          x = (x + W) % W;
+          if (!inBoard(x, y)) break;
           if (x === tx && y === ty) return true;
           if (state.board[sq(x, y)] !== EMPTY) break;
           x += dirs[d][0];
@@ -659,16 +745,16 @@
       const kind = state.type[id];
       if (kind === PAWN) {
         const dir = pawnDir(bySide);
-        if (py + dir === ty && Math.abs(px - tx) === 1) out.push(id);
+        if (py + dir === ty && wrappedDx(px, tx) === 1) out.push(id);
         continue;
       }
       if (kind === KNIGHT) {
-        const dx = Math.abs(px - tx), dy = Math.abs(py - ty);
+        const dx = wrappedDx(px, tx), dy = Math.abs(py - ty);
         if ((dx === 1 && dy === 2) || (dx === 2 && dy === 1)) out.push(id);
         continue;
       }
       if (kind === KING) {
-        if (Math.max(Math.abs(px - tx), Math.abs(py - ty)) === 1) out.push(id);
+        if (Math.max(wrappedDx(px, tx), Math.abs(py - ty)) === 1) out.push(id);
         continue;
       }
       const dirs = kind === BISHOP ? BISHOP_DIRS
@@ -678,7 +764,9 @@
       for (let d = 0; d < dirs.length && !hit; d++) {
         let x = px + dirs[d][0];
         let y = py + dirs[d][1];
-        while (inBoard(x, y)) {
+        for (let step = 0; step < W; step++) {
+          x = (x + W) % W;
+          if (!inBoard(x, y)) break;
           if (x === tx && y === ty) { out.push(id); hit = true; break; }
           if (state.board[sq(x, y)] !== EMPTY) break;
           x += dirs[d][0];
