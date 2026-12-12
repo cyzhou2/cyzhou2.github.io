@@ -33,6 +33,7 @@
     mobileResign: $('mobileResign'),
     mobilePause: $('mobilePause'),
     mobilePauseVeil: $('mobilePauseVeil'),
+    fxLayer: $('fxLayer'),
     settingsBtn: $('settingsBtn'),
     musicBtn: $('musicBtn'),
     settingsModal: $('settingsModal'),
@@ -47,6 +48,10 @@
     settingsPvp: $('settingsPvp'),
     settingsCancel: $('settingsCancel'),
     settingsConfirm: $('settingsConfirm'),
+    rulesPages: $('rulesPages'),
+    rulesPrev: $('rulesPrev'),
+    rulesNext: $('rulesNext'),
+    rulesDots: $('rulesDots'),
     linkLayer: $('linkLayer'),
     pathLayer: $('pathLayer'),
     dangerLayer: $('dangerLayer'),
@@ -119,6 +124,10 @@
     savedTheme: null,
     savedFont: null,
     settingsDraft: null,
+    rulesPage: 0,
+    viewTurning: false,
+    viewTurnTimer: 0,
+    viewTurnResolve: null,
     toastTimer: 0,
     autoFlip: true,
     sound: true,
@@ -466,6 +475,7 @@
   }
 
   function rebuildVisuals() {
+    if (ui.viewTurning) finishViewTurn();
     buildBoard();
     buildLabels();
     el.pieceLayer.innerHTML = '';
@@ -602,13 +612,82 @@
     if (hint) showMobileToast(hint);
   }
 
-  function rotateMobileView(delta, silent) {
-    if (!ui.mobilePortrait) return;
-    if (ui.busy && !ui.thinking) return;
-    ui.mobileOffset = (ui.mobileOffset + delta + 16) % 16;
+  function finishViewTurn() {
+    clearTimeout(ui.viewTurnTimer);
+    ui.viewTurnTimer = 0;
+    el.boardWrap.querySelectorAll('.board-turn-ghost').forEach((node) => node.remove());
+    const layers = [el.board, el.fxLayer, el.ghostLayer, el.pieceLayer];
+    layers.forEach((layer) => {
+      if (!layer) return;
+      layer.style.transition = '';
+      layer.style.transform = '';
+    });
+    el.boardWrap.classList.remove('view-turning');
+    ui.viewTurning = false;
+    const resolve = ui.viewTurnResolve;
+    ui.viewTurnResolve = null;
+    if (resolve) resolve();
+    if (ui.mobilePortrait) updateMobileChrome();
+  }
+
+  function animateViewTo(targetOffset) {
+    if (!ui.mobilePortrait) {
+      ui.mobileOffset = targetOffset;
+      renderMobileView();
+      updatePieceSize();
+      return Promise.resolve();
+    }
+    if (ui.viewTurning) return Promise.resolve();
+    const current = ui.mobileOffset;
+    const target = ((targetOffset % 16) + 16) % 16;
+    if (target === current) return Promise.resolve();
+    let diff = (target - current + 16) % 16;
+    if (diff > 8) diff -= 16;
+    const dir = diff >= 0 ? 1 : -1;
+
+    const ghost = el.boardWrap.cloneNode(true);
+    ghost.removeAttribute('id');
+    ghost.classList.add('board-turn-ghost');
+    ghost.style.position = 'absolute';
+    ghost.style.inset = '0';
+    ghost.style.width = '100%';
+    ghost.style.height = '100%';
+    ghost.style.margin = '0';
+    ghost.style.zIndex = '20';
+    ghost.style.pointerEvents = 'none';
+    ghost.style.transition = 'none';
+    ghost.style.transform = 'translateX(0)';
+    el.boardWrap.appendChild(ghost);
+
+    ui.viewTurning = true;
+    el.boardWrap.classList.add('view-turning');
+    ui.mobileOffset = target;
+    document.documentElement.dataset.mobileOffset = String(target);
     renderMobileView();
     updatePieceSize();
-    if (!silent) showMobileToast('视角已转动：可见列 ' + (el.mobileViewLabel ? el.mobileViewLabel.textContent : ''));
+
+    const layers = [el.board, el.fxLayer, el.ghostLayer, el.pieceLayer].filter(Boolean);
+    layers.forEach((layer) => {
+      layer.style.transition = 'none';
+      layer.style.transform = 'translateX(' + (dir > 0 ? 100 : -100) + '%)';
+    });
+    void el.boardWrap.offsetWidth;
+
+    return new Promise((resolve) => {
+      ui.viewTurnResolve = resolve;
+      const ease = 'cubic-bezier(.22,.8,.25,1)';
+      ghost.style.transition = 'transform 220ms ' + ease;
+      layers.forEach((layer) => { layer.style.transition = 'transform 220ms ' + ease; });
+      ghost.style.transform = 'translateX(' + (dir > 0 ? -100 : 100) + '%)';
+      layers.forEach((layer) => { layer.style.transform = 'translateX(0)'; });
+      ui.viewTurnTimer = setTimeout(finishViewTurn, 245);
+    });
+  }
+
+  function rotateMobileView(delta) {
+    if (!ui.mobilePortrait || ui.viewTurning) return;
+    if (ui.busy && !ui.thinking) return;
+    animateViewTo((ui.mobileOffset + delta + 16) % 16);
   }
 
   function syncPortraitAppearance(next) {
@@ -649,7 +728,8 @@
   function svgPoint(sq) {
     const x = E.xOf(sq);
     const y = E.yOf(sq);
-    return { x: dispX(x) + 0.5, y: dispY(y) + 0.5 };
+    const vx = ui.mobilePortrait ? viewXForSq(sq) : dispX(x);
+    return { x: vx + 0.5, y: dispY(y) + 0.5 };
   }
 
   function pathBetween(a, b, bend) {
@@ -988,6 +1068,7 @@
       setHint(ui.mobilePortrait ? '游戏已暂停：点“继续”恢复。' : '游戏已暂停：点“菜单”里的“继续对局”恢复。');
       return;
     }
+    if (ui.viewTurning) return;
     if (ui.busy || ui.thinking || ui.pendingPromo || ui.gameOver) return;
     if (!isHumanTurn()) {
       setHint(isPve() ? '现在是对手的回合，稍等它推演完。' : '还没轮到这一方。');
@@ -1089,13 +1170,6 @@
     }
     if (epoch !== ui.epoch) return;
 
-    if (ui.mobilePortrait && !isMobileVisible(move.to)) {
-      const base = dispX(E.xOf(move.to));
-      ui.mobileOffset = (base - 3 + 16) % 16;
-      document.documentElement.dataset.mobileOffset = String(ui.mobileOffset);
-      buildBoard();
-      buildLabels();
-    }
     syncPieces(true);
     updatePieceSize();
     ui.busy = false;
@@ -1136,20 +1210,48 @@
     setTimeout(() => node.remove(), 650);
   }
 
+  function revealMotionNode(id, fromSq, toSq) {
+    if (!ui.mobilePortrait) return null;
+    const node = ui.pieceEls.get(id);
+    if (!node) return null;
+    if (!isMobileVisible(fromSq) && isMobileVisible(toSq)) {
+      const base = dispX(E.xOf(fromSq));
+      const edge = base < 8 ? -9 : 109;
+      const pos = pctForSq(fromSq);
+      node.classList.remove('out-of-window');
+      node.style.transition = 'none';
+      node.style.left = edge + '%';
+      node.style.top = pos.top + '%';
+      node.style.opacity = '1';
+      void node.offsetWidth;
+      node.style.transition = '';
+    }
+    return node;
+  }
+
   function animatePortal(node, fromSq, toSq) {
     if (!node) return Promise.resolve();
+    if (ui.mobilePortrait && !isMobileVisible(fromSq) && !isMobileVisible(toSq)) {
+      const y = pctForSq(fromSq).top;
+      spawnBurst(0, y);
+      spawnBurst(100, y);
+      sfx.portal();
+      return sleep(380);
+    }
     const from = pctForSq(fromSq);
     const to = pctForSq(toSq);
-    const exitLeft = from.left < 50;
+    const exitLeft = dispX(E.xOf(fromSq)) < 8;
     const exitX = exitLeft ? -9 : 109;
     const enterX = exitLeft ? 109 : -9;
+    const startLeft = isMobileVisible(fromSq) ? Math.max(-9, Math.min(109, from.left)) : exitX;
 
+    if (ui.mobilePortrait) node.classList.remove('out-of-window');
     node.style.zIndex = '12';
     node.style.transition = 'left .24s ease-in, top .24s ease-in, opacity .18s ease-in';
-    node.style.left = exitX + '%';
+    node.style.left = startLeft + '%';
     node.style.top = from.top + '%';
     node.style.opacity = '0';
-    spawnBurst(from.left, from.top);
+    spawnBurst(Math.max(0, Math.min(100, startLeft)), from.top);
     sfx.portal();
 
     return sleep(255).then(() => {
@@ -1200,10 +1302,16 @@
       if (node) node.style.zIndex = id === move.twinId ? '11' : '10';
     }
 
-    if (pEl) setPiecePosition(move.id, false);
+    if (pEl && (isMobileVisible(move.from) || isMobileVisible(move.to))) {
+      revealMotionNode(move.id, move.from, move.to);
+      setPiecePosition(move.id, false);
+    }
     if (qEl) {
       if (move.cross) await animatePortal(qEl, move.tFrom, move.tTo);
-      else setPiecePosition(move.twinId, false);
+      else if (isMobileVisible(move.tFrom) || isMobileVisible(move.tTo)) {
+        revealMotionNode(move.twinId, move.tFrom, move.tTo);
+        setPiecePosition(move.twinId, false);
+      }
     }
     if (move.castle) {
       setPiecePosition(move.rookId, false);
@@ -2448,6 +2556,13 @@
     $('rulesBtn2').addEventListener('click', openRules);
     $('rulesClose').addEventListener('click', closeRules);
     $('rulesConfirm').addEventListener('click', closeRules);
+    if (el.rulesPrev) el.rulesPrev.addEventListener('click', () => setRulesPage(ui.rulesPage - 1));
+    if (el.rulesNext) el.rulesNext.addEventListener('click', () => setRulesPage(ui.rulesPage + 1));
+    if (el.rulesDots) {
+      el.rulesDots.querySelectorAll('button').forEach((dot) => {
+        dot.addEventListener('click', () => setRulesPage(Number(dot.dataset.page)));
+      });
+    }
 
     $('newBtn').addEventListener('click', () => newGame());
     $('undoBtn').addEventListener('click', undo);
@@ -2479,6 +2594,11 @@
         closePromotion();
         closeRules();
         el.gameOverModal.classList.add('hidden');
+        return;
+      }
+      if (!el.rulesModal.classList.contains('hidden')) {
+        if (event.key === 'ArrowLeft') { setRulesPage(ui.rulesPage - 1); event.preventDefault(); }
+        else if (event.key === 'ArrowRight') { setRulesPage(ui.rulesPage + 1); event.preventDefault(); }
         return;
       }
       if (ui.paused) return;
@@ -2515,7 +2635,29 @@
     }
   }
 
+  function setRulesPage(index) {
+    if (!el.rulesPages) return;
+    const pages = Array.from(el.rulesPages.querySelectorAll('.rule-page'));
+    if (!pages.length) return;
+    const next = Math.max(0, Math.min(pages.length - 1, index));
+    ui.rulesPage = next;
+    pages.forEach((page, i) => {
+      const active = i === next;
+      page.hidden = !active;
+      page.classList.toggle('active', active);
+    });
+    if (el.rulesDots) {
+      el.rulesDots.querySelectorAll('button').forEach((dot, i) => {
+        dot.classList.toggle('active', i === next);
+        dot.setAttribute('aria-current', i === next ? 'page' : 'false');
+      });
+    }
+    if (el.rulesPrev) el.rulesPrev.disabled = next === 0;
+    if (el.rulesNext) el.rulesNext.disabled = next === pages.length - 1;
+  }
+
   function openRules() {
+    setRulesPage(0);
     el.rulesModal.classList.remove('hidden');
   }
 

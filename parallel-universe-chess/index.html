@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#120d0a">
   <title>平行宇宙棋 · Parallel Universes Chess</title>
-  <link rel="stylesheet" href="css/style.css?v=1.4.0">
+  <link rel="stylesheet" href="css/style.css?v=1.5.0">
 </head>
 <body>
   <div class="starfield" aria-hidden="true"></div>
@@ -91,10 +91,8 @@
 
       <div class="mobile-actions" id="mobileActions">
         <button class="mobile-action primary" id="mobileNew" type="button">新对局</button>
-        <div class="mobile-action-zone">
-          <button class="mobile-action" id="mobileUndo" type="button">悔棋</button>
-          <button class="mobile-action danger" id="mobileResign" type="button">认输</button>
-        </div>
+        <button class="mobile-action" id="mobileUndo" type="button">悔棋</button>
+        <button class="mobile-action danger" id="mobileResign" type="button">认输</button>
         <button class="mobile-action" id="mobilePause" type="button">暂停</button>
       </div>
 
@@ -197,7 +195,7 @@
           <button id="flipBtn2" class="secondary-btn" type="button">翻转棋盘</button>
           <button id="rulesBtn2" class="secondary-btn" type="button">规则说明</button>
         </div>
-        <div class="version-note">规则 v1.3 · 界面 v1.4 · 含王车易位 / 过路兵 · 手机竖屏圆柱视窗</div>
+        <div class="version-note">规则 v1.3 · 界面 v1.5 · 含王车易位 / 过路兵 · 手机竖屏圆柱视窗</div>
         <button id="demoBtn" class="text-btn demo-link" type="button">看一次跨线示例 →</button>
       </div>
 
@@ -302,41 +300,40 @@
   </div>
 
   <div class="modal-backdrop hidden" id="rulesModal" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
-    <div class="modal rules-modal">
+    <div class="modal rules-modal paged-rules">
       <button class="modal-close" id="rulesClose" type="button" aria-label="关闭">×</button>
-      <div class="modal-kicker">PARALLEL UNIVERSES CHESS</div>
-      <h2 id="rulesTitle">一句话理解平行宇宙棋</h2>
-      <p class="lead">两块完全相同的棋盘并排，棋子成对“纠缠”。你动一个，它的平行自我同步行动；跨过中线时，平行自我会从外侧的虚构空间绕到对面。</p>
-
-      <div class="rule-diagram" aria-label="跨线示例">
-        <div class="diagram-board">
-          <div class="diagram-half alpha">
-            <span class="diagram-tag">左 α</span>
-            <div class="diagram-row"><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i class="rook">♜</i></div>
-          </div>
-          <div class="diagram-half beta">
-            <span class="diagram-tag">右 β</span>
-            <div class="diagram-row"><i class="rook">♜</i><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i class="ghost">♜</i></div>
-          </div>
-        </div>
-        <div class="diagram-caption">
-          <b>右a1车 → 左h1</b>
-          <span>左a1车从左边缘离场，经虚构空间进入右h1。结果：两边 h1 各有一辆车，a1 都空了。</span>
-        </div>
+      <div class="modal-kicker" id="rulesTitle">规则 · 4 页图解</div>
+      <div class="rules-pages" id="rulesPages">
+        <section class="rule-page active" data-page="0">
+          <div class="rule-shot"><img src="assets/screenshot-wood.png" alt="暖木主题的 16×8 双宇宙棋盘"></div>
+          <h2>01 · 双生同步</h2>
+          <p>每回合只动一个棋子，它的平行自我会做出同一相对位移。落点和路径必须在两边都合法。</p>
+        </section>
+        <section class="rule-page" data-page="1" hidden>
+          <div class="rule-shot"><img src="assets/screenshot-path.png" alt="跨过中线时平行自我从外侧绕行"></div>
+          <h2>02 · 跨线绕外侧</h2>
+          <p>跨过中线时，平行自我从自己那侧的外沿离场，再从对侧外沿进入，绕虚构空间落到镜像格。</p>
+        </section>
+        <section class="rule-page" data-page="2" hidden>
+          <div class="rule-shot"><img src="assets/screenshot-check.png" alt="双王与将军示意"></div>
+          <h2>03 · 吃子与双王</h2>
+          <p>一个棋子被吃，它的平行自我一起消失。每方在两个宇宙各有一个王，任意一个王被将死即负。</p>
+        </section>
+        <section class="rule-page" data-page="3" hidden>
+          <div class="rule-shot"><img src="assets/screenshot-castle.png" alt="双王双车同步易位示意"></div>
+          <h2>04 · 特殊规则</h2>
+          <p>双王双车同步易位；双生兵双步后，对方对应兵可在下一回合过路吃。竖屏用左右箭头转列查看完整 16 列。</p>
+        </section>
       </div>
-
-      <div class="rules-grid">
-        <div><b>01 · 双生同步</b><p>每回合只选一个棋子，但它的平行自我会做出同一相对位移。落点在同半时，两边路径都必须合法。</p></div>
-        <div><b>02 · 跨线绕外侧</b><p>落点跨过中线时，平行自我从自己那侧的外边缘离场，绕过虚构空间，落到目标格的镜像格，并吃掉那里的敌人。</p></div>
-        <div><b>03 · 吃一子双亡</b><p>一个棋子被吃，它的平行自我一起消失。跨线吃子可以同时打击两个宇宙。</p></div>
-        <div><b>04 · 双王与胜负</b><p>每方在两个宇宙各有一个王。任意一个王被将死即输；无子可动且未被将军为和棋。</p></div>
-        <div><b>05 · 王车易位</b><p>双王双车同步易位；王经过或落点的格子受攻击（包括来自另一侧棋盘的攻击）时不可易位；王或车移动过后也失效。</p></div>
-        <div><b>06 · 过路兵</b><p>双生兵同时双步后，对方对应兵可在下一回合过路吃；受害者双亡，过路机会只保留一回合。</p></div>
-      </div>
-
-      <div class="rule-note">
-        <b>为什么 AI 要重写？</b>
-        <span>16×8 走法、双生约束、跨线绕行、双王安全、同步易位和过路兵都和原版象棋不同，所以 AI 使用专用走法生成、双生评估和束搜索，而不是直接调用原版引擎。</span>
+      <div class="rules-nav">
+        <button class="secondary-btn" id="rulesPrev" type="button">← 上一页</button>
+        <div class="rules-dots" id="rulesDots" aria-label="规则页码">
+          <button class="active" type="button" data-page="0" aria-label="第 1 页">1</button>
+          <button type="button" data-page="1" aria-label="第 2 页">2</button>
+          <button type="button" data-page="2" aria-label="第 3 页">3</button>
+          <button type="button" data-page="3" aria-label="第 4 页">4</button>
+        </div>
+        <button class="primary-btn" id="rulesNext" type="button">下一页 →</button>
       </div>
       <button class="primary-btn rules-confirm" id="rulesConfirm" type="button">开始下棋</button>
     </div>
@@ -394,6 +391,6 @@
 
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
-  <script src="js/app.js?v=1.4.0"></script>
+  <script src="js/app.js?v=1.5.0"></script>
 </body>
 </html>

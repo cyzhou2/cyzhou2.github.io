@@ -1553,6 +1553,81 @@ html[data-board-theme="jade"] .font-btn.active { color: #04201b; }
 .rule-note span { color: var(--muted); font-size: calc(10.5px * var(--fs)); line-height: 1.6; }
 .rules-confirm { width: 100%; padding: 12px; }
 
+/* 规则分页 */
+.rules-modal.paged-rules {
+  width: min(720px, 100%);
+  animation: none;
+}
+.rules-pages { min-height: 0; }
+.rule-page[hidden] { display: none; }
+.rule-page.active { animation: rulePageIn 0.2s ease both; }
+.rule-shot {
+  overflow: hidden;
+  border: 1px solid rgba(148, 170, 255, 0.16);
+  border-radius: 11px;
+  background: rgba(8, 12, 24, 0.55);
+}
+.rule-shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center;
+}
+.rule-page h2 {
+  margin: 12px 0 6px;
+  color: var(--text);
+  font-size: calc(17px * var(--fs));
+}
+.rule-page p {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--fs));
+  line-height: 1.7;
+}
+.rules-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 9px;
+}
+.rules-nav .secondary-btn,
+.rules-nav .primary-btn {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: calc(11px * var(--fs));
+}
+.rules-nav .secondary-btn { justify-self: start; }
+.rules-nav .primary-btn { justify-self: end; }
+.rules-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  transform: none;
+}
+.rules-dots { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.rules-dots button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: calc(9px * var(--fs));
+  cursor: pointer;
+}
+.rules-dots button.active {
+  border-color: color-mix(in srgb, var(--cyan) 55%, transparent);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
+  color: var(--cyan);
+}
+@keyframes rulePageIn {
+  from { transform: translateX(8px); }
+  to { transform: translateX(0); }
+}
+
 /* 升变 */
 .promo-modal { width: min(430px, 100%); text-align: center; }
 .promo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 18px 0 8px; }
@@ -1783,12 +1858,23 @@ html[data-board-theme="wood"] .board-wrap {
   display: none;
 }
 
+.board-turn-ghost {
+  pointer-events: none;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.board-wrap.view-turning .cell {
+  pointer-events: none;
+}
+
 .settings-modal {
   display: flex;
   flex-direction: column;
   max-width: 370px;
   max-height: min(92dvh, 900px);
   overflow: hidden;
+  animation: none;
 }
 .settings-scroll {
   min-height: 0;
@@ -2043,7 +2129,7 @@ html[data-board-theme="wood"] .board-wrap {
 
   .mobile-actions {
     display: grid;
-    grid-template-columns: 1.35fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr;
     grid-template-rows: 46px 46px;
     gap: 6px;
     margin-top: 7px;
@@ -2062,7 +2148,6 @@ html[data-board-theme="wood"] .board-wrap {
   }
 
   .mobile-action.primary {
-    grid-row: span 2;
     border-color: color-mix(in srgb, var(--cyan) 48%, transparent);
     background: linear-gradient(145deg, color-mix(in srgb, var(--cyan) 24%, var(--panel-deep)), color-mix(in srgb, var(--cyan) 10%, var(--panel-deep)));
     color: var(--text);
@@ -2073,14 +2158,6 @@ html[data-board-theme="wood"] .board-wrap {
     border-color: color-mix(in srgb, var(--danger) 34%, transparent);
     color: var(--danger);
   }
-
-  .mobile-action-zone {
-    display: grid;
-    grid-template-rows: 1fr 1fr;
-    gap: 6px;
-  }
-
-  #mobilePause { grid-row: span 2; }
 
   .mobile-toast {
     display: block;
@@ -2123,6 +2200,19 @@ html[data-board-theme="wood"] .board-wrap {
   .mobile-pause-veil.hidden { display: none !important; }
 
   .settings-modal { max-width: calc(100% - 24px); }
+
+  .rules-modal.paged-rules { padding: 18px; }
+  .rules-nav { grid-template-columns: 1fr auto 1fr; }
+  .rules-nav .secondary-btn,
+  .rules-nav .primary-btn {
+    width: auto;
+    min-width: 0;
+    min-height: 34px;
+    padding: 4px 6px;
+    font-size: calc(10px * var(--fs));
+  }
+  .rules-dots { gap: 4px; }
+  .rules-dots button { width: 20px; height: 20px; }
 }
 
 @media (max-width: 720px) and (orientation: portrait) and (max-height: 620px) {
