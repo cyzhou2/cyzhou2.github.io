@@ -1086,8 +1086,13 @@
       }
       const twinMove = ui.legalForSelected.find((m) => m.tTo === sq);
       if (twinMove) {
-        clearBlockers();
-        setHint('紫色虚线格是平行自我的落点；请点青色格子落子。');
+        if (ui.mobilePortrait) {
+          if (twinMove.promotion) openPromotion(twinMove);
+          else performMove(twinMove);
+        } else {
+          clearBlockers();
+          setHint('紫色虚线格是平行自我的落点；请点青色格子落子。');
+        }
         return;
       }
       const attempt = ui.pseudoForSelected.find((m) => m.to === sq);
