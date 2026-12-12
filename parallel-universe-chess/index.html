@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#120d0a">
   <title>平行宇宙棋 · Parallel Universes Chess</title>
-  <link rel="stylesheet" href="css/style.css?v=1.3.0">
+  <link rel="stylesheet" href="css/style.css?v=1.4.0">
 </head>
 <body>
   <div class="starfield" aria-hidden="true"></div>
@@ -14,6 +14,7 @@
   <div class="bg-grain" aria-hidden="true"></div>
 
   <header class="site-header">
+    <div class="mobile-turn" id="mobileTurn" aria-live="polite">白方走棋</div>
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">∥</div>
       <div class="brand-copy">
@@ -23,24 +24,14 @@
     </div>
     <div class="header-actions">
       <button id="soundBtn" class="icon-btn sound-on" type="button" title="音效开关" aria-label="音效开关">♪</button>
-      <button id="rulesBtn" class="ghost-btn" type="button">规则</button>
+      <button id="settingsBtn" class="icon-btn portrait-only" type="button" title="设置" aria-label="设置">⚙</button>
+      <button id="rulesBtn" class="ghost-btn" type="button" aria-label="规则">规则</button>
+      <button id="musicBtn" class="icon-btn portrait-only" type="button" title="音乐开关" aria-label="音乐开关" aria-pressed="false">♪</button>
     </div>
   </header>
 
   <main class="layout">
     <section class="board-column">
-      <div class="mobile-universe-tabs" id="mobileTabs" role="tablist" aria-label="切换宇宙半盘">
-        <button class="mobile-tab active" type="button" role="tab" aria-selected="true" data-half="0">
-          <span class="mobile-tab-label">左宇宙 <b>α</b></span>
-          <span class="mobile-tab-count"></span>
-        </button>
-        <button class="mobile-tab" type="button" role="tab" aria-selected="false" data-half="1">
-          <span class="mobile-tab-label">右宇宙 <b>β</b></span>
-          <span class="mobile-tab-count"></span>
-        </button>
-      </div>
-      <button class="mobile-cross-hint hidden" id="mobileCrossBtn" type="button"></button>
-
       <div class="board-frame">
         <div class="fiction fiction-left" aria-hidden="true">
           <span>虚 构 空 间</span>
@@ -80,10 +71,10 @@
               </svg>
               <div class="ghost-layer" id="ghostLayer" aria-hidden="true"></div>
               <div class="piece-layer" id="pieceLayer" aria-hidden="true"></div>
+              <div class="mobile-pause-veil hidden" id="mobilePauseVeil"><span>已暂停</span></div>
             </div>
           </div>
 
-          <div class="mobile-file-labels" id="mobileFileLabels" aria-hidden="true"></div>
           <div class="file-labels" id="fileLabels" aria-hidden="true"></div>
         </div>
 
@@ -92,12 +83,19 @@
         </div>
       </div>
 
-      <div class="mobile-minimap" id="mobileMiniMap" aria-label="双宇宙小地图">
-        <canvas id="miniMapCanvas" aria-hidden="true"></canvas>
-        <button class="mini-side left active" type="button" data-half="0" aria-label="查看左宇宙"></button>
-        <button class="mini-side right" type="button" data-half="1" aria-label="查看右宇宙"></button>
-        <span class="mini-label left">α</span>
-        <span class="mini-label right">β</span>
+      <div class="mobile-arrows" id="mobileArrows" aria-label="转动棋盘视角">
+        <button class="mobile-arrow" id="viewLeft" type="button" aria-label="整盘向左转一列">←</button>
+        <div class="mobile-view-label" id="mobileViewLabel">a b c d e f g h</div>
+        <button class="mobile-arrow" id="viewRight" type="button" aria-label="整盘向右转一列">→</button>
+      </div>
+
+      <div class="mobile-actions" id="mobileActions">
+        <button class="mobile-action primary" id="mobileNew" type="button">新对局</button>
+        <div class="mobile-action-zone">
+          <button class="mobile-action" id="mobileUndo" type="button">悔棋</button>
+          <button class="mobile-action danger" id="mobileResign" type="button">认输</button>
+        </div>
+        <button class="mobile-action" id="mobilePause" type="button">暂停</button>
       </div>
 
       <div class="status-strip">
@@ -199,7 +197,7 @@
           <button id="flipBtn2" class="secondary-btn" type="button">翻转棋盘</button>
           <button id="rulesBtn2" class="secondary-btn" type="button">规则说明</button>
         </div>
-        <div class="version-note">规则 v1.3 · 含王车易位 / 过路兵 · 手机竖屏半盘</div>
+        <div class="version-note">规则 v1.3 · 界面 v1.4 · 含王车易位 / 过路兵 · 手机竖屏圆柱视窗</div>
         <button id="demoBtn" class="text-btn demo-link" type="button">看一次跨线示例 →</button>
       </div>
 
@@ -223,6 +221,8 @@
     </aside>
   </main>
 
+  <div class="mobile-toast hidden" id="mobileToast" role="status" aria-live="polite"></div>
+
   <div class="modal-backdrop hidden" id="promoModal" role="dialog" aria-modal="true" aria-labelledby="promoTitle">
     <div class="modal promo-modal">
       <div class="modal-kicker">平行升变</div>
@@ -235,6 +235,69 @@
         <button data-promo="1" type="button"><span>♞</span><b>马</b></button>
       </div>
       <button id="promoCancel" class="text-btn" type="button">取消，换一步</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal settings-modal">
+      <div class="modal-kicker">竖屏设置</div>
+      <h2 id="settingsTitle">对局设置</h2>
+      <p class="settings-note">音乐/音效立即生效；取消只保留声音设置。确定会立即开始新对局。</p>
+
+      <div class="settings-scroll">
+      <div class="settings-group">
+        <div class="settings-row">
+          <span>音乐</span>
+          <button class="settings-toggle" id="settingsMusic" type="button" aria-pressed="false">关</button>
+        </div>
+        <div class="settings-row">
+          <span>音乐音量</span>
+          <input class="settings-volume" id="settingsVolume" type="range" min="0" max="100" step="5" value="35" aria-label="音乐音量">
+        </div>
+        <div class="settings-row">
+          <span>音效</span>
+          <button class="settings-toggle" id="settingsSound" type="button" aria-pressed="true">开</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-label">对局模式</div>
+        <div class="segmented settings-seg" id="settingsMode">
+          <button class="seg-btn active" type="button" data-mode="pve">人机 PvE</button>
+          <button class="seg-btn" type="button" data-mode="pvp">双人 PvP</button>
+        </div>
+      </div>
+
+      <div class="settings-group" id="settingsPve">
+        <div class="settings-row">
+          <span>我执棋</span>
+          <div class="segmented compact" id="settingsColor">
+            <button class="seg-btn active" type="button" data-color="0">白方</button>
+            <button class="seg-btn" type="button" data-color="1">黑方</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <span>AI 难度</span>
+          <div class="segmented compact" id="settingsDiff">
+            <button class="seg-btn active" type="button" data-diff="easy">轻松</button>
+            <button class="seg-btn" type="button" data-diff="normal">标准</button>
+            <button class="seg-btn" type="button" data-diff="hard">困难</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-group hidden" id="settingsPvp">
+        <label class="settings-check">
+          <input type="checkbox" id="settingsAutoFlip">
+          <span>每步结束后自动翻转 180°</span>
+        </label>
+      </div>
+      </div>
+
+      <div class="settings-actions">
+        <button class="secondary-btn" id="settingsCancel" type="button">取消</button>
+        <button class="primary-btn" id="settingsConfirm" type="button">确定并新开一局</button>
+      </div>
     </div>
   </div>
 
@@ -331,6 +394,6 @@
 
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
-  <script src="js/app.js?v=1.3.0"></script>
+  <script src="js/app.js?v=1.4.0"></script>
 </body>
 </html>
