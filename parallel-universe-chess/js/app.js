@@ -681,11 +681,11 @@
     return new Promise((resolve) => {
       ui.viewTurnResolve = resolve;
       const ease = 'cubic-bezier(.22,.8,.25,1)';
-      ghost.style.transition = 'transform 220ms ' + ease;
-      layers.forEach((layer) => { layer.style.transition = 'transform 220ms ' + ease; });
+      ghost.style.transition = 'transform 380ms ' + ease;
+      layers.forEach((layer) => { layer.style.transition = 'transform 380ms ' + ease; });
       ghost.style.transform = 'translateX(' + (dir > 0 ? -100 : 100) + '%)';
       layers.forEach((layer) => { layer.style.transform = 'translateX(0)'; });
-      ui.viewTurnTimer = setTimeout(finishViewTurn, 245);
+      ui.viewTurnTimer = setTimeout(finishViewTurn, 410);
     });
   }
 
