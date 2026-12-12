@@ -1109,6 +1109,13 @@
       if (ui.selectedId === id) clearSelection();
       else selectPiece(id);
     } else {
+      if (ui.selectedId != null && id >= 0 && p.color[id] !== p.turn) {
+        const selectedType = p.type[ui.selectedId];
+        const name = E.TYPE_NAMES[selectedType] || '棋子';
+        setHint(ui.mobilePortrait
+          ? name + '不能走到这里；亮起的青色或紫色格才是合法落点。'
+          : name + '不能走到这里。');
+      }
       clearSelection();
     }
   }
