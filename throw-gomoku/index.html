@@ -71,7 +71,7 @@
 
       <div class="canvas-shell" id="canvasShell">
         <canvas id="boardCanvas">你的浏览器需要支持 Canvas。</canvas>
-        <div class="canvas-tip" id="canvasTip">按住并移动瞄准 · 松开投掷</div>
+        <div class="canvas-tip" id="canvasTip">按住拖动蓄力 · 范围圈最小时松手更准</div>
         <div class="toast" id="toast" role="status"></div>
       </div>
 
@@ -195,9 +195,9 @@
         <button class="cheat-close" id="cheatCloseBtn" type="button" aria-label="关闭作弊面板">×</button>
       </div>
       <h2 id="cheatTitle">投掷随机性</h2>
-      <p>打开作弊面板时游戏自动暂停。修改只在本页生效，刷新页面后恢复默认。</p>
+      <p>打开作弊面板时游戏自动暂停。修改只在本页生效，刷新页面后恢复默认。蓄力时圈会从基准值收缩到 0.55、再张开到 2.2 格。</p>
       <label class="cheat-row" for="cheatRadius">
-        <span>范围半径</span><b id="cheatRadiusValue">1.8</b><span>格</span>
+        <span>基准半径</span><b id="cheatRadiusValue">1.8</b><span>格</span>
       </label>
       <input class="cheat-slider" id="cheatRadius" type="range" min="0.5" max="4" step="0.1" value="1.8" />
       <div class="cheat-scale"><span>0.5</span><span id="cheatDefaultLabel">默认 1.8</span><span>4.0</span></div>

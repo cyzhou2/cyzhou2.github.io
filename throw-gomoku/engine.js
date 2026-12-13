@@ -12,9 +12,20 @@
   const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
   const SCATTER_SIGMA = 0.72;   // 以格为单位的标准差
-  const AIM_RING = 1.8;         // UI 散布圈半径，同时也是硬截断半径
+  const AIM_RING = 1.8;         // 默认散布圈半径，同时也是默认硬截断半径
   const SCATTER_LIMIT = AIM_RING;
   const COLLISION_RADIUS = 0.9; // 两枚棋子中心距小于此值视为撞击
+
+  // 长按/拖动蓄力：范围从默认值收紧到最小，再张开到最大，循环往复。
+  // 最小半径的停留时间刻意很短，形成“窗口期”。
+  const THROW_RANGE_MIN = 0.55;
+  const THROW_RANGE_MAX = 2.2;
+  const THROW_CYCLE_MS = 2200;
+  const THROW_SHRINK_MS = 720;
+  const THROW_MIN_HOLD_MS = 140;
+  const THROW_EXPAND_MS = 780;
+  const THROW_MAX_HOLD_MS = 140;
+  const THROW_RETURN_MS = 420;
 
   function createBoard() { return new Uint8Array(SIZE * SIZE); }
   function idx(x, y) { return y * SIZE + x; }
@@ -111,6 +122,54 @@
    * 投掷散布：以瞄准点为中心的高斯偏移，并截断在最大半径内。
    * aim 坐标为格坐标（可为小数，可为界外）。
    */
+  /**
+   * 蓄力时间 -> 当前允许的投掷半径。
+   * t=0 从 base 开始，先收紧到最小区间并停留极短时间，再张开到最大，最后回到 base。
+   * base 允许被作弊面板改大/改小，最小/最大按同一比例缩放。
+   */
+  function throwRangeInfo(elapsedMs, base) {
+    const b = Number.isFinite(base) && base > 0 ? base : AIM_RING;
+    const min = b * (THROW_RANGE_MIN / AIM_RING);
+    const max = b * (THROW_RANGE_MAX / AIM_RING);
+    const raw = Number.isFinite(elapsedMs) ? elapsedMs : 0;
+    const t = ((raw % THROW_CYCLE_MS) + THROW_CYCLE_MS) % THROW_CYCLE_MS;
+    const a0 = THROW_SHRINK_MS;
+    const a1 = a0 + THROW_MIN_HOLD_MS;
+    const a2 = a1 + THROW_EXPAND_MS;
+    const a3 = a2 + THROW_MAX_HOLD_MS;
+    let radius;
+    let phase;
+    if (t < a0) {
+      phase = 'shrink';
+      radius = b + (min - b) * (t / a0);
+    } else if (t < a1) {
+      phase = 'min';
+      radius = min;
+    } else if (t < a2) {
+      phase = 'expand';
+      radius = min + (max - min) * ((t - a1) / THROW_EXPAND_MS);
+    } else if (t < a3) {
+      phase = 'max';
+      radius = max;
+    } else {
+      phase = 'return';
+      radius = max + (b - max) * ((t - a3) / THROW_RETURN_MS);
+    }
+    return {
+      radius,
+      min,
+      max,
+      base: b,
+      phase,
+      elapsed: t,
+      ratio: (radius - min) / Math.max(1e-9, max - min),
+    };
+  }
+
+  function throwRangeAt(elapsedMs, base) {
+    return throwRangeInfo(elapsedMs, base).radius;
+  }
+
   function scatter(aimGX, aimGY, rng, opts) {
     rng = rng || Math.random;
     const sigma = (opts && opts.sigma) || SCATTER_SIGMA;
@@ -294,8 +353,11 @@
   return {
     SIZE, EMPTY, BLACK, WHITE, DIRS,
     SCATTER_SIGMA, SCATTER_LIMIT, COLLISION_RADIUS, AIM_RING,
+    THROW_RANGE_MIN, THROW_RANGE_MAX, THROW_CYCLE_MS,
+    THROW_SHRINK_MS, THROW_MIN_HOLD_MS, THROW_EXPAND_MS, THROW_MAX_HOLD_MS, THROW_RETURN_MS,
     createBoard, idx, inBounds, get, put, cloneBoard, opposite, colorName,
     checkWin, wouldWin, isFull, countStones,
+    throwRangeInfo, throwRangeAt,
     snapToGrid, nearestEmptyCell, anyEmptyCell,
     scatter, findCollision, candidates, scorePoint, chooseMove, neighborDensity,
     collisionRisk,

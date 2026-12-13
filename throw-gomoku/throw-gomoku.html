@@ -717,7 +717,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 
       <div class="canvas-shell" id="canvasShell">
         <canvas id="boardCanvas">你的浏览器需要支持 Canvas。</canvas>
-        <div class="canvas-tip" id="canvasTip">按住并移动瞄准 · 松开投掷</div>
+        <div class="canvas-tip" id="canvasTip">按住拖动蓄力 · 范围圈最小时松手更准</div>
         <div class="toast" id="toast" role="status"></div>
       </div>
 
@@ -841,9 +841,9 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
         <button class="cheat-close" id="cheatCloseBtn" type="button" aria-label="关闭作弊面板">×</button>
       </div>
       <h2 id="cheatTitle">投掷随机性</h2>
-      <p>打开作弊面板时游戏自动暂停。修改只在本页生效，刷新页面后恢复默认。</p>
+      <p>打开作弊面板时游戏自动暂停。修改只在本页生效，刷新页面后恢复默认。蓄力时圈会从基准值收缩到 0.55、再张开到 2.2 格。</p>
       <label class="cheat-row" for="cheatRadius">
-        <span>范围半径</span><b id="cheatRadiusValue">1.8</b><span>格</span>
+        <span>基准半径</span><b id="cheatRadiusValue">1.8</b><span>格</span>
       </label>
       <input class="cheat-slider" id="cheatRadius" type="range" min="0.5" max="4" step="0.1" value="1.8" />
       <div class="cheat-scale"><span>0.5</span><span id="cheatDefaultLabel">默认 1.8</span><span>4.0</span></div>
@@ -866,9 +866,20 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
   const SCATTER_SIGMA = 0.72;   // 以格为单位的标准差
-  const AIM_RING = 1.8;         // UI 散布圈半径，同时也是硬截断半径
+  const AIM_RING = 1.8;         // 默认散布圈半径，同时也是默认硬截断半径
   const SCATTER_LIMIT = AIM_RING;
   const COLLISION_RADIUS = 0.9; // 两枚棋子中心距小于此值视为撞击
+
+  // 长按/拖动蓄力：范围从默认值收紧到最小，再张开到最大，循环往复。
+  // 最小半径的停留时间刻意很短，形成“窗口期”。
+  const THROW_RANGE_MIN = 0.55;
+  const THROW_RANGE_MAX = 2.2;
+  const THROW_CYCLE_MS = 2200;
+  const THROW_SHRINK_MS = 720;
+  const THROW_MIN_HOLD_MS = 140;
+  const THROW_EXPAND_MS = 780;
+  const THROW_MAX_HOLD_MS = 140;
+  const THROW_RETURN_MS = 420;
 
   function createBoard() { return new Uint8Array(SIZE * SIZE); }
   function idx(x, y) { return y * SIZE + x; }
@@ -965,6 +976,54 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
    * 投掷散布：以瞄准点为中心的高斯偏移，并截断在最大半径内。
    * aim 坐标为格坐标（可为小数，可为界外）。
    */
+  /**
+   * 蓄力时间 -> 当前允许的投掷半径。
+   * t=0 从 base 开始，先收紧到最小区间并停留极短时间，再张开到最大，最后回到 base。
+   * base 允许被作弊面板改大/改小，最小/最大按同一比例缩放。
+   */
+  function throwRangeInfo(elapsedMs, base) {
+    const b = Number.isFinite(base) && base > 0 ? base : AIM_RING;
+    const min = b * (THROW_RANGE_MIN / AIM_RING);
+    const max = b * (THROW_RANGE_MAX / AIM_RING);
+    const raw = Number.isFinite(elapsedMs) ? elapsedMs : 0;
+    const t = ((raw % THROW_CYCLE_MS) + THROW_CYCLE_MS) % THROW_CYCLE_MS;
+    const a0 = THROW_SHRINK_MS;
+    const a1 = a0 + THROW_MIN_HOLD_MS;
+    const a2 = a1 + THROW_EXPAND_MS;
+    const a3 = a2 + THROW_MAX_HOLD_MS;
+    let radius;
+    let phase;
+    if (t < a0) {
+      phase = 'shrink';
+      radius = b + (min - b) * (t / a0);
+    } else if (t < a1) {
+      phase = 'min';
+      radius = min;
+    } else if (t < a2) {
+      phase = 'expand';
+      radius = min + (max - min) * ((t - a1) / THROW_EXPAND_MS);
+    } else if (t < a3) {
+      phase = 'max';
+      radius = max;
+    } else {
+      phase = 'return';
+      radius = max + (b - max) * ((t - a3) / THROW_RETURN_MS);
+    }
+    return {
+      radius,
+      min,
+      max,
+      base: b,
+      phase,
+      elapsed: t,
+      ratio: (radius - min) / Math.max(1e-9, max - min),
+    };
+  }
+
+  function throwRangeAt(elapsedMs, base) {
+    return throwRangeInfo(elapsedMs, base).radius;
+  }
+
   function scatter(aimGX, aimGY, rng, opts) {
     rng = rng || Math.random;
     const sigma = (opts && opts.sigma) || SCATTER_SIGMA;
@@ -1148,8 +1207,11 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   return {
     SIZE, EMPTY, BLACK, WHITE, DIRS,
     SCATTER_SIGMA, SCATTER_LIMIT, COLLISION_RADIUS, AIM_RING,
+    THROW_RANGE_MIN, THROW_RANGE_MAX, THROW_CYCLE_MS,
+    THROW_SHRINK_MS, THROW_MIN_HOLD_MS, THROW_EXPAND_MS, THROW_MAX_HOLD_MS, THROW_RETURN_MS,
     createBoard, idx, inBounds, get, put, cloneBoard, opposite, colorName,
     checkWin, wouldWin, isFull, countStones,
+    throwRangeInfo, throwRangeAt,
     snapToGrid, nearestEmptyCell, anyEmptyCell,
     scatter, findCollision, candidates, scorePoint, chooseMove, neighborDensity,
     collisionRisk,
@@ -1218,6 +1280,9 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     pauseStarted: 0,
     cheatOpen: false,
     throwRadius: E.AIM_RING,
+    charging: false,
+    chargeStart: 0,
+    aimRadius: E.AIM_RING,
   };
 
   const pointer = {
@@ -1657,9 +1722,15 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     if (!aim) return;
     const x = pxOf(aim.x);
     const y = pyOf(aim.y);
-    const ring = G.throwRadius * cell;
+    const displayRadius = Number.isFinite(aim.radius) ? aim.radius : (aim.who === 'ai' ? G.throwRadius : (G.charging ? G.aimRadius : G.throwRadius));
+    const ring = displayRadius * cell;
     const isAI = aim.who === 'ai';
-    const rgb = isAI ? '131, 192, 173' : '240, 190, 109';
+    const chargeInfo = !isAI && G.charging
+      ? E.throwRangeInfo(performance.now() - G.chargeStart, G.throwRadius)
+      : null;
+    const atMin = !!(chargeInfo && chargeInfo.phase === 'min');
+    const atMax = !!(chargeInfo && chargeInfo.phase === 'max');
+    const rgb = isAI ? '131, 192, 173' : (atMin ? '131, 216, 183' : (atMax ? '228, 132, 100' : '240, 190, 109'));
     const danger = !isAI && E.collisionRisk(G.board, aim.x, aim.y);
     const nearEdge = !isAI && (aim.x < 0.7 || aim.x > 18.3 || aim.y < 0.7 || aim.y > 18.3);
 
@@ -1764,7 +1835,9 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     }
 
     // 提示文字：在上下左右四个候选位置里，挑一个最不挡棋子的
-    const label = isAI ? 'AI 目标' : (danger ? '碰撞风险' : (nearEdge ? '近边 · 可能出界' : '落点范围'));
+    const label = isAI
+      ? 'AI 目标'
+      : (atMin ? '最准窗口 · 松手!' : (danger ? '碰撞风险' : (nearEdge ? '近边 · 可能出界' : '范围 ' + displayRadius.toFixed(1) + ' 格')));
     const labelW = Math.max(52, label.length * 10.5 + 16);
     const labelH = 18;
     let best = { cx: x, cy: y - ring - 14, score: -1 };
@@ -1799,7 +1872,9 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     c.strokeStyle = 'rgba(' + (danger ? '220, 115, 88' : rgb) + ', .28)';
     c.lineWidth = 1;
     c.stroke();
-    c.fillStyle = danger ? 'rgba(255, 196, 177, .97)' : 'rgba(255, 240, 214, .9)';
+    c.fillStyle = danger
+      ? 'rgba(255, 196, 177, .97)'
+      : (atMin ? 'rgba(203, 255, 231, .98)' : 'rgba(255, 240, 214, .9)');
     c.fillText(label, best.cx, ly);
     c.restore();
   }
@@ -2144,7 +2219,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
       sub = G.aiMove ? ('目标 ' + coordName(G.aiMove.x, G.aiMove.y) + '，但投掷仍会随机偏移。') : '准备投掷。';
     } else if (G.turn === 'human') {
       title = '轮到你投掷';
-      sub = '你执' + E.colorName(G.humanColor) + '。准星可以放在任意位置，落点会先随机偏移，再吸附到最近交叉点。';
+      sub = '你执' + E.colorName(G.humanColor) + '。按住并拖动蓄力，范围圈会伸缩；在最窄的窗口松手更准。';
     }
 
     ui.statusTitle.textContent = title;
@@ -2210,6 +2285,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     fx.particles = [];
     fx.rings = [];
     fx.shake = null;
+    stopCharge();
     view.aim = null;
     view.aiAim = null;
     view.showTip = true;
@@ -2244,7 +2320,8 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
       return;
     }
     G.aiMove = move;
-    view.aiAim = { x: move.x, y: move.y, who: 'ai' };
+    const aiRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+    view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: aiRadius };
     G.phase = 'ai-aim';
     updateHUD();
 
@@ -2258,17 +2335,20 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     while (attempt < 9) {
       if (session !== G.session || G.phase === 'over') return;
       if (attempt > 0) {
-        view.aiAim = { x: move.x, y: move.y, who: 'ai' };
+        const retryRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+        view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: retryRadius };
         G.phase = 'ai-aim';
         updateHUD();
         await delay(360);
         if (session !== G.session || G.phase === 'over') return;
       }
+      const aiRadius = (view.aiAim && view.aiAim.radius)
+        || E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
       view.aiAim = null;
       G.phase = 'resolving';
       updateHUD();
 
-      const res = await performThrow({ x: move.x, y: move.y }, G.aiColor, 'ai', session);
+      const res = await performThrow({ x: move.x, y: move.y }, G.aiColor, 'ai', session, aiRadius);
       if (session !== G.session || !res || res.aborted) return;
       if (!res.out) {
         view.showTip = false;
@@ -2352,15 +2432,16 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   }
 
   /* ---------------- throw resolution ---------------- */
-  async function performThrow(aim, color, who, session) {
+  async function performThrow(aim, color, who, session, radius) {
     G.stats.throws++;
     updateStatsUI();
     view.showTip = false;
     ui.canvasTip.classList.add('hide');
 
+    const r = Number.isFinite(radius) && radius > 0 ? radius : G.throwRadius;
     const scatter = E.scatter(aim.x, aim.y, Math.random, {
-      sigma: G.throwRadius * (E.SCATTER_SIGMA / E.AIM_RING),
-      limit: G.throwRadius,
+      sigma: r * (E.SCATTER_SIGMA / E.AIM_RING),
+      limit: r,
     });
     const impact = { x: scatter.x, y: scatter.y };
     const start = who === 'human'
@@ -2595,17 +2676,19 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     };
   }
 
-  async function humanThrow(aim) {
+  async function humanThrow(aim, radius) {
     if (G.paused || G.cheatOpen || G.phase !== 'aim' || G.turn !== 'human') return;
     if (!aim) aim = { x: 9, y: 9 };
+    const throwRadius = Number.isFinite(radius) ? radius : G.throwRadius;
     Sound.unlock();
     const session = G.session;
     G.phase = 'resolving';
+    stopCharge();
     view.aim = null;
     view.aiAim = null;
     updateHUD();
 
-    const res = await performThrow(aim, G.humanColor, 'human', session);
+    const res = await performThrow(aim, G.humanColor, 'human', session, throwRadius);
     if (session !== G.session || !res || res.aborted) return;
     if (res.out) {
       showToast('掷出棋盘，本回合重投', 'warn', 1750);
@@ -2651,6 +2734,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     }
     G.paused = true;
     G.pauseStarted = performance.now();
+    stopCharge();
     view.aim = null;
     ui.pauseOverlay.hidden = false;
     updatePauseUI(!!confirmRestart);
@@ -2697,6 +2781,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   function setThrowRadius(value) {
     const n = clamp(Number(value), 0.5, 4);
     G.throwRadius = Math.round(n * 10) / 10;
+    stopCharge();
     updateCheatRadiusLabel();
   }
 
@@ -2705,6 +2790,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     G.cheatOpen = true;
     G.paused = true;
     G.pauseStarted = performance.now();
+    stopCharge();
     view.aim = null;
     ui.pauseOverlay.hidden = true;
     ui.cheatOverlay.hidden = false;
@@ -2828,6 +2914,17 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     refreshThrowButton();
   }
 
+  function startCharge() {
+    G.charging = true;
+    G.chargeStart = performance.now();
+    G.aimRadius = G.throwRadius;
+  }
+
+  function stopCharge() {
+    G.charging = false;
+    G.aimRadius = G.throwRadius;
+  }
+
   function onPointerDown(e) {
     if (!canHumanAim()) return;
     if (e.button != null && e.button !== 0) return;
@@ -2841,6 +2938,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     view.showTip = false;
     ui.canvasTip.classList.add('hide');
     setAim(p);
+    startCharge();
     try { ui.canvas.setPointerCapture(e.pointerId); } catch (err) {}
   }
 
@@ -2857,14 +2955,20 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     const p = boardPoint(e);
     pointer.active = false;
     try { ui.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
-    if (!p.inside) return;
-    if (!canHumanAim()) return;
+    if (!p.inside || !canHumanAim()) {
+      stopCharge();
+      return;
+    }
+    const radius = G.charging
+      ? E.throwRangeAt(performance.now() - G.chargeStart, G.throwRadius)
+      : G.throwRadius;
     setAim(p);
-    humanThrow({ x: p.x, y: p.y });
+    humanThrow({ x: p.x, y: p.y }, radius);
   }
 
   function onPointerCancel() {
     pointer.active = false;
+    stopCharge();
   }
 
   let cheatBuffer = '';
@@ -2945,7 +3049,12 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   function frame(now) {
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
-    if (!G.paused) updateParticles(dt);
+    if (!G.paused) {
+      updateParticles(dt);
+      if (G.charging) {
+        G.aimRadius = E.throwRangeAt(now - G.chargeStart, G.throwRadius);
+      }
+    }
     drawScene(G.paused ? G.pauseStarted : now);
     requestAnimationFrame(frame);
   }

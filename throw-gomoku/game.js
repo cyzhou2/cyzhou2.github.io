@@ -58,6 +58,9 @@
     pauseStarted: 0,
     cheatOpen: false,
     throwRadius: E.AIM_RING,
+    charging: false,
+    chargeStart: 0,
+    aimRadius: E.AIM_RING,
   };
 
   const pointer = {
@@ -497,9 +500,15 @@
     if (!aim) return;
     const x = pxOf(aim.x);
     const y = pyOf(aim.y);
-    const ring = G.throwRadius * cell;
+    const displayRadius = Number.isFinite(aim.radius) ? aim.radius : (aim.who === 'ai' ? G.throwRadius : (G.charging ? G.aimRadius : G.throwRadius));
+    const ring = displayRadius * cell;
     const isAI = aim.who === 'ai';
-    const rgb = isAI ? '131, 192, 173' : '240, 190, 109';
+    const chargeInfo = !isAI && G.charging
+      ? E.throwRangeInfo(performance.now() - G.chargeStart, G.throwRadius)
+      : null;
+    const atMin = !!(chargeInfo && chargeInfo.phase === 'min');
+    const atMax = !!(chargeInfo && chargeInfo.phase === 'max');
+    const rgb = isAI ? '131, 192, 173' : (atMin ? '131, 216, 183' : (atMax ? '228, 132, 100' : '240, 190, 109'));
     const danger = !isAI && E.collisionRisk(G.board, aim.x, aim.y);
     const nearEdge = !isAI && (aim.x < 0.7 || aim.x > 18.3 || aim.y < 0.7 || aim.y > 18.3);
 
@@ -604,7 +613,9 @@
     }
 
     // 提示文字：在上下左右四个候选位置里，挑一个最不挡棋子的
-    const label = isAI ? 'AI 目标' : (danger ? '碰撞风险' : (nearEdge ? '近边 · 可能出界' : '落点范围'));
+    const label = isAI
+      ? 'AI 目标'
+      : (atMin ? '最准窗口 · 松手!' : (danger ? '碰撞风险' : (nearEdge ? '近边 · 可能出界' : '范围 ' + displayRadius.toFixed(1) + ' 格')));
     const labelW = Math.max(52, label.length * 10.5 + 16);
     const labelH = 18;
     let best = { cx: x, cy: y - ring - 14, score: -1 };
@@ -639,7 +650,9 @@
     c.strokeStyle = 'rgba(' + (danger ? '220, 115, 88' : rgb) + ', .28)';
     c.lineWidth = 1;
     c.stroke();
-    c.fillStyle = danger ? 'rgba(255, 196, 177, .97)' : 'rgba(255, 240, 214, .9)';
+    c.fillStyle = danger
+      ? 'rgba(255, 196, 177, .97)'
+      : (atMin ? 'rgba(203, 255, 231, .98)' : 'rgba(255, 240, 214, .9)');
     c.fillText(label, best.cx, ly);
     c.restore();
   }
@@ -984,7 +997,7 @@
       sub = G.aiMove ? ('目标 ' + coordName(G.aiMove.x, G.aiMove.y) + '，但投掷仍会随机偏移。') : '准备投掷。';
     } else if (G.turn === 'human') {
       title = '轮到你投掷';
-      sub = '你执' + E.colorName(G.humanColor) + '。准星可以放在任意位置，落点会先随机偏移，再吸附到最近交叉点。';
+      sub = '你执' + E.colorName(G.humanColor) + '。按住并拖动蓄力，范围圈会伸缩；在最窄的窗口松手更准。';
     }
 
     ui.statusTitle.textContent = title;
@@ -1050,6 +1063,7 @@
     fx.particles = [];
     fx.rings = [];
     fx.shake = null;
+    stopCharge();
     view.aim = null;
     view.aiAim = null;
     view.showTip = true;
@@ -1084,7 +1098,8 @@
       return;
     }
     G.aiMove = move;
-    view.aiAim = { x: move.x, y: move.y, who: 'ai' };
+    const aiRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+    view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: aiRadius };
     G.phase = 'ai-aim';
     updateHUD();
 
@@ -1098,17 +1113,20 @@
     while (attempt < 9) {
       if (session !== G.session || G.phase === 'over') return;
       if (attempt > 0) {
-        view.aiAim = { x: move.x, y: move.y, who: 'ai' };
+        const retryRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+        view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: retryRadius };
         G.phase = 'ai-aim';
         updateHUD();
         await delay(360);
         if (session !== G.session || G.phase === 'over') return;
       }
+      const aiRadius = (view.aiAim && view.aiAim.radius)
+        || E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
       view.aiAim = null;
       G.phase = 'resolving';
       updateHUD();
 
-      const res = await performThrow({ x: move.x, y: move.y }, G.aiColor, 'ai', session);
+      const res = await performThrow({ x: move.x, y: move.y }, G.aiColor, 'ai', session, aiRadius);
       if (session !== G.session || !res || res.aborted) return;
       if (!res.out) {
         view.showTip = false;
@@ -1192,15 +1210,16 @@
   }
 
   /* ---------------- throw resolution ---------------- */
-  async function performThrow(aim, color, who, session) {
+  async function performThrow(aim, color, who, session, radius) {
     G.stats.throws++;
     updateStatsUI();
     view.showTip = false;
     ui.canvasTip.classList.add('hide');
 
+    const r = Number.isFinite(radius) && radius > 0 ? radius : G.throwRadius;
     const scatter = E.scatter(aim.x, aim.y, Math.random, {
-      sigma: G.throwRadius * (E.SCATTER_SIGMA / E.AIM_RING),
-      limit: G.throwRadius,
+      sigma: r * (E.SCATTER_SIGMA / E.AIM_RING),
+      limit: r,
     });
     const impact = { x: scatter.x, y: scatter.y };
     const start = who === 'human'
@@ -1435,17 +1454,19 @@
     };
   }
 
-  async function humanThrow(aim) {
+  async function humanThrow(aim, radius) {
     if (G.paused || G.cheatOpen || G.phase !== 'aim' || G.turn !== 'human') return;
     if (!aim) aim = { x: 9, y: 9 };
+    const throwRadius = Number.isFinite(radius) ? radius : G.throwRadius;
     Sound.unlock();
     const session = G.session;
     G.phase = 'resolving';
+    stopCharge();
     view.aim = null;
     view.aiAim = null;
     updateHUD();
 
-    const res = await performThrow(aim, G.humanColor, 'human', session);
+    const res = await performThrow(aim, G.humanColor, 'human', session, throwRadius);
     if (session !== G.session || !res || res.aborted) return;
     if (res.out) {
       showToast('掷出棋盘，本回合重投', 'warn', 1750);
@@ -1491,6 +1512,7 @@
     }
     G.paused = true;
     G.pauseStarted = performance.now();
+    stopCharge();
     view.aim = null;
     ui.pauseOverlay.hidden = false;
     updatePauseUI(!!confirmRestart);
@@ -1537,6 +1559,7 @@
   function setThrowRadius(value) {
     const n = clamp(Number(value), 0.5, 4);
     G.throwRadius = Math.round(n * 10) / 10;
+    stopCharge();
     updateCheatRadiusLabel();
   }
 
@@ -1545,6 +1568,7 @@
     G.cheatOpen = true;
     G.paused = true;
     G.pauseStarted = performance.now();
+    stopCharge();
     view.aim = null;
     ui.pauseOverlay.hidden = true;
     ui.cheatOverlay.hidden = false;
@@ -1668,6 +1692,17 @@
     refreshThrowButton();
   }
 
+  function startCharge() {
+    G.charging = true;
+    G.chargeStart = performance.now();
+    G.aimRadius = G.throwRadius;
+  }
+
+  function stopCharge() {
+    G.charging = false;
+    G.aimRadius = G.throwRadius;
+  }
+
   function onPointerDown(e) {
     if (!canHumanAim()) return;
     if (e.button != null && e.button !== 0) return;
@@ -1681,6 +1716,7 @@
     view.showTip = false;
     ui.canvasTip.classList.add('hide');
     setAim(p);
+    startCharge();
     try { ui.canvas.setPointerCapture(e.pointerId); } catch (err) {}
   }
 
@@ -1697,14 +1733,20 @@
     const p = boardPoint(e);
     pointer.active = false;
     try { ui.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
-    if (!p.inside) return;
-    if (!canHumanAim()) return;
+    if (!p.inside || !canHumanAim()) {
+      stopCharge();
+      return;
+    }
+    const radius = G.charging
+      ? E.throwRangeAt(performance.now() - G.chargeStart, G.throwRadius)
+      : G.throwRadius;
     setAim(p);
-    humanThrow({ x: p.x, y: p.y });
+    humanThrow({ x: p.x, y: p.y }, radius);
   }
 
   function onPointerCancel() {
     pointer.active = false;
+    stopCharge();
   }
 
   let cheatBuffer = '';
@@ -1785,7 +1827,12 @@
   function frame(now) {
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
-    if (!G.paused) updateParticles(dt);
+    if (!G.paused) {
+      updateParticles(dt);
+      if (G.charging) {
+        G.aimRadius = E.throwRangeAt(now - G.chargeStart, G.throwRadius);
+      }
+    }
     drawScene(G.paused ? G.pauseStarted : now);
     requestAnimationFrame(frame);
   }
