@@ -462,6 +462,58 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 }
 
 .cheat-overlay { z-index: 55; background: rgba(4, 6, 9, .66); }
+.settings-overlay { z-index: 60; background: rgba(4, 6, 9, .7); }
+.settings-card {
+  width: min(430px, 100%); max-height: calc(100dvh - 24px); overflow: auto;
+  padding: 24px; border-radius: 20px;
+  border: 1px solid rgba(232,179,92,.28);
+  background: linear-gradient(165deg, #1a212b, #0d1117 82%);
+  box-shadow: 0 34px 100px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.07);
+  animation: cardIn .35s cubic-bezier(.2,.8,.2,1) both;
+}
+.settings-card h2 { margin: 10px 0 18px; font-family: var(--serif); font-size: 29px; font-weight: 600; color: #f8f2e6; }
+.settings-section { padding: 14px 0; border-top: 1px solid var(--line); }
+.settings-section:first-of-type { border-top: 0; padding-top: 0; }
+.settings-label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.settings-label span { font-size: 10px; letter-spacing: .12em; color: var(--faint); }
+.settings-label small { font-size: 8.5px; color: var(--amber); opacity: .8; }
+.difficulty-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.difficulty-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 9px 10px; border-radius: 9px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.025); color: var(--muted); cursor: pointer; font: inherit;
+  transition: border-color .2s, background .2s, color .2s;
+}
+.difficulty-btn b { font-size: 12px; font-weight: 500; color: var(--text); }
+.difficulty-btn span { font-size: 8px; color: var(--faint); }
+.difficulty-btn:hover { border-color: rgba(232,179,92,.3); }
+.difficulty-btn.active {
+  border-color: rgba(232,179,92,.55); background: rgba(232,179,92,.1);
+  box-shadow: inset 0 0 0 1px rgba(232,179,92,.12);
+}
+.difficulty-btn.active b { color: var(--amber-bright); }
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stats-grid > div {
+  display: flex; align-items: baseline; gap: 5px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.02);
+}
+.stats-grid span { font-size: 8px; color: var(--faint); letter-spacing: .05em; }
+.stats-grid b { margin-left: auto; font-family: var(--serif); font-size: 19px; color: var(--amber-bright); }
+.stats-grid small { font-size: 8px; color: var(--faint); }
+.settings-note { margin: 9px 0 4px; font-size: 8.5px; line-height: 1.6; color: var(--faint); }
+.clear-stats {
+  display: inline-block; margin: 8px 0 0; padding: 6px 12px;
+  border: 1px solid rgba(232,161,143,.28); border-radius: 8px;
+  background: rgba(232,161,143,.06); color: #e8a18f; font-size: 10px;
+}
+.clear-stats:hover { border-color: rgba(232,161,143,.5); background: rgba(232,161,143,.1); }
+.clear-stats.confirm { color: #ff8e76; border-color: rgba(255,142,118,.6); background: rgba(255,142,118,.1); }
+.settings-card .primary.wide { margin-top: 14px; }
+@media (max-width: 620px) {
+  .settings-card { padding: 20px 18px; }
+  .difficulty-btn { padding: 8px; }
+  .difficulty-btn span { display: none; }
+}
 .cheat-card {
   width: min(360px, 100%); max-height: calc(100dvh - 24px); overflow: auto;
   padding: 24px; border-radius: 20px;
@@ -686,6 +738,12 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
         <span class="score-side"><b id="scoreAi">0</b><span>AI</span><i class="mini-stone white"></i></span>
         <span class="draws" id="scoreDraws">和 0</span>
       </div>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M12 3.3v2.1M12 18.6v2.1M20.7 12h-2.1M5.4 12H3.3M18.1 5.9l-1.5 1.5M7.4 16.6l-1.5 1.5M18.1 18.1l-1.5-1.5M7.4 7.4 5.9 5.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
       <button class="icon-btn" id="soundToggle" aria-label="切换音效" title="音效">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path id="soundIcon" d="M4 9.5v5h3.2L12 18V6L7.2 9.5H4Z" fill="currentColor" fill-opacity=".9"/>
@@ -791,7 +849,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 
       <footer class="series-foot">
         <div><span class="eyebrow">累计战绩</span><p id="seriesLine">你 0 胜 · AI 0 胜 · 和棋 0</p></div>
-        <button class="text-btn" id="resetSeries">重置比分</button>
+        <button class="text-btn" id="settingsBtnFoot">设置</button>
       </footer>
     </aside>
   </main>
@@ -851,6 +909,43 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     </div>
   </div>
 
+  <div class="overlay settings-overlay" id="settingsOverlay" hidden>
+    <div class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="cheat-head">
+        <span class="eyebrow">SETTINGS</span>
+        <button class="cheat-close" id="settingsCloseBtn" type="button" aria-label="关闭设置">×</button>
+      </div>
+      <h2 id="settingsTitle">设置</h2>
+
+      <section class="settings-section">
+        <div class="settings-label"><span>AI 难度</span><small id="difficultyHint">新手使用当前算法</small></div>
+        <div class="difficulty-grid">
+          <button class="difficulty-btn" type="button" data-difficulty="novice">
+            <b>新手</b><span>现有启发式</span>
+          </button>
+          <button class="difficulty-btn" type="button" data-difficulty="veteran">
+            <b>老手</b><span>标准五子棋 AI</span>
+          </button>
+          <button class="difficulty-btn" type="button" data-difficulty="master">
+            <b>大师</b><span>更深层搜索</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="settings-section settings-stats">
+        <div class="settings-label"><span>投掷统计</span><small id="statsSample">尚无样本</small></div>
+        <div class="stats-grid">
+          <div><span>你的平均半径</span><b id="settingsAvgRadius">1.8</b><small>格</small></div>
+          <div><span>AI 基准半径</span><b id="settingsAiBase">1.8</b><small>格</small></div>
+        </div>
+        <p class="settings-note">AI 半径与你的历史平均半径正相关；难度越高，AI 越准。</p>
+        <button class="text-btn clear-stats" id="settingsClearStats" type="button">清空比分</button>
+      </section>
+
+      <button class="primary wide" id="settingsResumeBtn" type="button"><span>返回游戏</span><small>设置会自动保存</small></button>
+    </div>
+  </div>
+
   <script>
 /* 投掷五子棋 —— 纯规则 / AI 引擎，不依赖 DOM，可在 Node 中单测 */
 (function (root, factory) {
@@ -874,12 +969,12 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   // 最小半径的停留时间刻意很短，形成“窗口期”。
   const THROW_RANGE_MIN = 0.55;
   const THROW_RANGE_MAX = 2.2;
-  const THROW_CYCLE_MS = 2200;
-  const THROW_SHRINK_MS = 720;
-  const THROW_MIN_HOLD_MS = 140;
-  const THROW_EXPAND_MS = 780;
-  const THROW_MAX_HOLD_MS = 140;
-  const THROW_RETURN_MS = 420;
+  const THROW_CYCLE_MS = 1100;
+  const THROW_SHRINK_MS = 360;
+  const THROW_MIN_HOLD_MS = 70;
+  const THROW_EXPAND_MS = 390;
+  const THROW_MAX_HOLD_MS = 70;
+  const THROW_RETURN_MS = 210;
 
   function createBoard() { return new Uint8Array(SIZE * SIZE); }
   function idx(x, y) { return y * SIZE + x; }
@@ -1085,6 +1180,30 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 
   const WINDOW_SCORE = [0, 3, 45, 900, 80000, 30000000];
 
+  // 标准五子棋 AI：把棋型窗口 + alpha-beta 搜索复用起来。
+  // 这里预先把所有长度为 5 的窗口存好，避免每个叶子节点重新生成。
+  const SEARCH_WINDOW_SCORE = [0, 2, 20, 320, 8000, 600000];
+  const SEARCH_WIN = 1e12;
+  const SEARCH_WINDOWS = (() => {
+    const list = [];
+    const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    for (const [dx, dy] of dirs) {
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const ex = x + dx * 4;
+          const ey = y + dy * 4;
+          if (!inBounds(ex, ey)) continue;
+          const cells = [];
+          for (let k = 0; k < 5; k++) {
+            cells.push(idx(x + dx * k, y + dy * k));
+          }
+          list.push(cells);
+        }
+      }
+    }
+    return list;
+  })();
+
   /**
    * 假设 color 落在 (x,y)，这个点对 color 的价值。
    * 4 个方向 × 所有包含该点的五格窗口 + 连子活口评估。
@@ -1199,6 +1318,110 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     return n;
   }
 
+  /** 标准棋型评估：从 color 视角看所有五格窗口，正分有利 */
+  function evaluateBoard(board, color) {
+    const opp = opposite(color);
+    let score = 0;
+    for (let w = 0; w < SEARCH_WINDOWS.length; w++) {
+      const cells = SEARCH_WINDOWS[w];
+      let own = 0;
+      let other = 0;
+      for (let k = 0; k < 5; k++) {
+        const v = board[cells[k]];
+        if (v === color) own++;
+        else if (v === opp) { other++; break; }
+      }
+      if (other) continue;
+      if (own) score += SEARCH_WINDOW_SCORE[own];
+    }
+    // 对方向的反向窗口分数由下一层视角处理；这里只奖励自己的棋型，惩罚已隐含在对手视角。
+    return score;
+  }
+
+  function orderedCandidates(board, color, limit) {
+    const raw = candidates(board, 2);
+    if (!raw.length) return [];
+    const opp = opposite(color);
+    const scored = raw.map((c) => {
+      const own = scorePoint(board, c.x, c.y, color);
+      const def = scorePoint(board, c.x, c.y, opp);
+      return {
+        x: c.x,
+        y: c.y,
+        order: own * 1.0 + def * 1.08 + centerBonus(c.x, c.y) + neighborDensity(board, c.x, c.y) * 4,
+      };
+    });
+    scored.sort((a, b) => b.order - a.order);
+    return scored.slice(0, limit);
+  }
+
+  function negamax(board, color, depth, alpha, beta, ply, innerLimit) {
+    if (depth <= 0) return evaluateBoard(board, color);
+    const moves = orderedCandidates(board, color, innerLimit);
+    if (!moves.length) return 0;
+    const opp = opposite(color);
+    let best = -Infinity;
+    for (const m of moves) {
+      const i = idx(m.x, m.y);
+      board[i] = color;
+      let value;
+      if (checkWin(board, m.x, m.y, color)) {
+        value = SEARCH_WIN - ply * 1000;
+      } else {
+        value = -negamax(board, opp, depth - 1, -beta, -alpha, ply + 1, innerLimit);
+      }
+      board[i] = EMPTY;
+      if (value > best) best = value;
+      if (value > alpha) alpha = value;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+
+  /**
+   * 老手/大师：标准五子棋式 alpha-beta。
+   * 老手 2 层，大师 4 层；候选点按攻防棋型排序，窗口评估做叶子。
+   */
+  function chooseMoveAdvanced(board, aiColor, level) {
+    if (countStones(board) === 0) {
+      return { x: 9, y: 9, score: 0, reason: 'center' };
+    }
+    const opp = opposite(aiColor);
+    const all = candidates(board, 2);
+    if (!all.length) return null;
+
+    // 一步成五必须先走，避免搜索为了“更好形状”错过直接胜利。
+    const wins = all.filter((c) => wouldWin(board, c.x, c.y, aiColor));
+    if (wins.length) {
+      wins.sort((a, b) => centerBonus(b.x, b.y) - centerBonus(a.x, a.y));
+      return { x: wins[0].x, y: wins[0].y, score: Infinity, reason: 'win' };
+    }
+
+    const master = level === 'master';
+    const depth = master ? 4 : 2;
+    const rootLimit = master ? 14 : 18;
+    const innerLimit = master ? 9 : 12;
+    const moves = orderedCandidates(board, aiColor, rootLimit);
+    let best = null;
+    let alpha = -Infinity;
+    for (const m of moves) {
+      const i = idx(m.x, m.y);
+      board[i] = aiColor;
+      let score;
+      if (checkWin(board, m.x, m.y, aiColor)) {
+        score = SEARCH_WIN;
+      } else {
+        score = -negamax(board, opp, depth - 1, -Infinity, -alpha, 1, innerLimit);
+      }
+      board[i] = EMPTY;
+      if (!best || score > best.score) {
+        best = { x: m.x, y: m.y, score, reason: master ? 'master-search' : 'veteran-search' };
+      }
+      if (score > alpha) alpha = score;
+    }
+    return best;
+  }
+
   /** 供 UI 判断瞄准点附近有没有碰撞风险 */
   function collisionRisk(board, gx, gy) {
     return !!findCollision(board, gx, gy, COLLISION_RADIUS + 0.18);
@@ -1213,8 +1436,8 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     checkWin, wouldWin, isFull, countStones,
     throwRangeInfo, throwRangeAt,
     snapToGrid, nearestEmptyCell, anyEmptyCell,
-    scatter, findCollision, candidates, scorePoint, chooseMove, neighborDensity,
-    collisionRisk,
+    scatter, findCollision, candidates, scorePoint, chooseMove, chooseMoveAdvanced,
+    evaluateBoard, neighborDensity, collisionRisk,
   };
 });
 
@@ -1238,7 +1461,12 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     youCard: $('youCard'), youDisc: $('youDisc'), youColor: $('youColor'), youFirst: $('youFirst'),
     aiCard: $('aiCard'), aiDisc: $('aiDisc'), aiColor: $('aiColor'), aiFirst: $('aiFirst'),
     throwBtn: $('throwBtn'), throwHint: $('throwHint'),
-    seriesLine: $('seriesLine'), resetSeries: $('resetSeries'),
+    seriesLine: $('seriesLine'), settingsBtn: $('settingsBtn'), settingsBtnFoot: $('settingsBtnFoot'),
+    settingsOverlay: $('settingsOverlay'), settingsCloseBtn: $('settingsCloseBtn'),
+    settingsResumeBtn: $('settingsResumeBtn'), settingsClearStats: $('settingsClearStats'),
+    settingsAvgRadius: $('settingsAvgRadius'), settingsAiBase: $('settingsAiBase'),
+    statsSample: $('statsSample'), difficultyHint: $('difficultyHint'),
+    difficultyBtns: Array.from(document.querySelectorAll('.difficulty-btn')),
     overlay: $('resultOverlay'), resultKicker: $('resultKicker'), resultMedal: $('resultMedal'),
     resultTitle: $('resultTitle'), resultDesc: $('resultDesc'), resultYou: $('resultYou'), resultAi: $('resultAi'),
     nextRoundBtn: $('nextRoundBtn'), nextRoundHint: $('nextRoundHint'), inspectBtn: $('inspectBtn'),
@@ -1259,6 +1487,13 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   const LETTERS = 'ABCDEFGHJKLMNOPQRST';
   const STORAGE_SERIES = 'throw-gomoku-series-v1';
   const STORAGE_SOUND = 'throw-gomoku-sound-v1';
+  const STORAGE_DIFFICULTY = 'throw-gomoku-difficulty-v1';
+  const DIFFICULTIES = {
+    novice: { label: '新手', hint: '现有启发式', radiusFactor: 1.0 },
+    veteran: { label: '老手', hint: '标准五子棋 AI', radiusFactor: 0.8 },
+    master: { label: '大师', hint: '更深层搜索', radiusFactor: 0.65 },
+  };
+  let difficulty = loadDifficulty();
 
   let CW = 600, CH = 600, DPR = 1, pad = 38, cell = 29;
   let boardLayerReady = false;
@@ -1283,6 +1518,8 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     charging: false,
     chargeStart: 0,
     aimRadius: E.AIM_RING,
+    settingsOpen: false,
+    settingsWasPaused: false,
   };
 
   const pointer = {
@@ -1414,7 +1651,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   })();
 
   function loadSeries() {
-    const fallback = { you: 0, ai: 0, draws: 0, round: 1 };
+    const fallback = { you: 0, ai: 0, draws: 0, round: 1, radiusSum: 0, radiusCount: 0 };
     try {
       const raw = localStorage.getItem(STORAGE_SERIES);
       if (!raw) return fallback;
@@ -1425,8 +1662,38 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
         ai: clampInt(s.ai, 0, 999),
         draws: clampInt(s.draws, 0, 999),
         round: clampInt(s.round, 1, 999),
+        radiusSum: Math.max(0, Number(s.radiusSum) || 0),
+        radiusCount: clampInt(s.radiusCount, 0, 999999),
       };
     } catch (e) { return fallback; }
+  }
+
+  function loadDifficulty() {
+    try {
+      const v = localStorage.getItem(STORAGE_DIFFICULTY);
+      return DIFFICULTIES[v] ? v : 'novice';
+    } catch (e) { return 'novice'; }
+  }
+
+  function saveDifficulty() {
+    try { localStorage.setItem(STORAGE_DIFFICULTY, difficulty); } catch (e) {}
+  }
+
+  function playerAvgRadius() {
+    if (!series.radiusCount) return E.AIM_RING;
+    return series.radiusSum / series.radiusCount;
+  }
+
+  function aiBaseRadius() {
+    const factor = (DIFFICULTIES[difficulty] || DIFFICULTIES.novice).radiusFactor;
+    return clamp(playerAvgRadius() * factor, 0.55, 2.2);
+  }
+
+  function recordHumanRadius(radius) {
+    if (!Number.isFinite(radius) || radius <= 0) return;
+    series.radiusSum += radius;
+    series.radiusCount += 1;
+    saveSeries();
   }
 
   function loadSoundMuted() {
@@ -2136,6 +2403,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     try {
       localStorage.setItem(STORAGE_SERIES, JSON.stringify({
         you: series.you, ai: series.ai, draws: series.draws, round: G.round,
+        radiusSum: series.radiusSum, radiusCount: series.radiusCount,
       }));
     } catch (e) {}
   }
@@ -2159,7 +2427,8 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     ui.scoreYou.textContent = series.you;
     ui.scoreAi.textContent = series.ai;
     ui.scoreDraws.textContent = '和 ' + series.draws;
-    ui.seriesLine.textContent = '你 ' + series.you + ' 胜 · AI ' + series.ai + ' 胜 · 和棋 ' + series.draws;
+    ui.seriesLine.textContent = '你 ' + series.you + ' 胜 · AI ' + series.ai + ' 胜 · 和棋 ' + series.draws +
+      ' · 难度 ' + DIFFICULTIES[difficulty].label + ' · 平均半径 ' + playerAvgRadius().toFixed(2);
     ui.roundChip.textContent = '第 ' + G.round + ' 局';
     ui.compactRound.textContent = '第 ' + G.round + ' 局';
 
@@ -2213,7 +2482,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
       sub = '落点正在计算，碰撞与吸附会自动完成。';
     } else if (G.phase === 'thinking') {
       title = 'AI 正在计算';
-      sub = '它在按正常五子棋的攻防形状寻找最佳交叉点…';
+      sub = '难度「' + DIFFICULTIES[difficulty].label + '」：按标准五子棋攻防搜索最佳交叉点…';
     } else if (G.phase === 'ai-aim') {
       title = 'AI 锁定目标';
       sub = G.aiMove ? ('目标 ' + coordName(G.aiMove.x, G.aiMove.y) + '，但投掷仍会随机偏移。') : '准备投掷。';
@@ -2263,10 +2532,13 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     G.paused = false;
     G.pauseStarted = 0;
     G.cheatOpen = false;
+    G.settingsOpen = false;
+    G.settingsWasPaused = false;
     disarmReset();
     resetPauseOverlay();
     ui.pauseOverlay.hidden = true;
     ui.cheatOverlay.hidden = true;
+    ui.settingsOverlay.hidden = true;
     G.board = E.createBoard();
     G.lastMove = null;
     G.winInfo = null;
@@ -2314,13 +2586,15 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     await delay(350 + Math.random() * 220);
     if (session !== G.session || G.phase === 'over') return;
 
-    const move = E.chooseMove(G.board, G.aiColor);
+    const move = difficulty === 'novice'
+      ? E.chooseMove(G.board, G.aiColor)
+      : E.chooseMoveAdvanced(G.board, G.aiColor, difficulty);
     if (!move) {
       finishDraw(session);
       return;
     }
     G.aiMove = move;
-    const aiRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+    const aiRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, aiBaseRadius());
     view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: aiRadius };
     G.phase = 'ai-aim';
     updateHUD();
@@ -2335,7 +2609,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     while (attempt < 9) {
       if (session !== G.session || G.phase === 'over') return;
       if (attempt > 0) {
-        const retryRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+        const retryRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, aiBaseRadius());
         view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: retryRadius };
         G.phase = 'ai-aim';
         updateHUD();
@@ -2343,7 +2617,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
         if (session !== G.session || G.phase === 'over') return;
       }
       const aiRadius = (view.aiAim && view.aiAim.radius)
-        || E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+        || E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, aiBaseRadius());
       view.aiAim = null;
       G.phase = 'resolving';
       updateHUD();
@@ -2680,6 +2954,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     if (G.paused || G.cheatOpen || G.phase !== 'aim' || G.turn !== 'human') return;
     if (!aim) aim = { x: 9, y: 9 };
     const throwRadius = Number.isFinite(radius) ? radius : G.throwRadius;
+    recordHumanRadius(throwRadius);
     Sound.unlock();
     const session = G.session;
     G.phase = 'resolving';
@@ -2727,7 +3002,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   }
 
   function openPause(confirmRestart) {
-    if (G.phase === 'over' || G.cheatOpen) return;
+    if (G.phase === 'over' || G.cheatOpen || G.settingsOpen) return;
     if (G.paused) {
       if (confirmRestart) updatePauseUI(true);
       return;
@@ -2742,7 +3017,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   }
 
   function resumeGame() {
-    if (G.cheatOpen) return;
+    if (G.cheatOpen || G.settingsOpen) return;
     if (!G.paused) return;
     ui.pauseOverlay.hidden = true;
     ui.pauseConfirm.hidden = true;
@@ -2755,7 +3030,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   }
 
   function togglePause() {
-    if (G.cheatOpen) return;
+    if (G.cheatOpen || G.settingsOpen) return;
     if (G.phase === 'over') return;
     if (G.paused) resumeGame();
     else openPause(false);
@@ -2786,7 +3061,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   }
 
   function openCheat() {
-    if (!isLandscape() || G.cheatOpen || G.paused || G.phase === 'over') return;
+    if (!isLandscape() || G.cheatOpen || G.paused || G.settingsOpen || G.phase === 'over') return;
     G.cheatOpen = true;
     G.paused = true;
     G.pauseStarted = performance.now();
@@ -2811,6 +3086,63 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     updateHUD();
   }
 
+  function updateSettingsUI() {
+    const cfg = DIFFICULTIES[difficulty] || DIFFICULTIES.novice;
+    ui.difficultyHint.textContent = cfg.hint;
+    ui.difficultyBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.difficulty === difficulty);
+    });
+    const avg = playerAvgRadius();
+    const aiBase = aiBaseRadius();
+    ui.settingsAvgRadius.textContent = avg.toFixed(2);
+    ui.settingsAiBase.textContent = aiBase.toFixed(2);
+    ui.statsSample.textContent = series.radiusCount
+      ? series.radiusCount + ' 次投掷 · 平均 ' + avg.toFixed(2) + ' 格'
+      : '尚无样本 · 按默认 1.8 格';
+  }
+
+  function openSettings() {
+    if (G.settingsOpen || G.cheatOpen) return;
+    G.settingsOpen = true;
+    G.settingsWasPaused = G.paused;
+    if (!G.paused && G.phase !== 'over') {
+      G.paused = true;
+      G.pauseStarted = performance.now();
+    }
+    stopCharge();
+    view.aim = null;
+    updateSettingsUI();
+    ui.settingsOverlay.hidden = false;
+    updateHUD();
+    setTimeout(() => { try { ui.settingsResumeBtn.focus(); } catch (e) {} }, 40);
+  }
+
+  function closeSettings() {
+    if (!G.settingsOpen) return;
+    G.settingsOpen = false;
+    ui.settingsOverlay.hidden = true;
+    disarmReset();
+    const wasPaused = G.settingsWasPaused;
+    G.settingsWasPaused = false;
+    if (!wasPaused && G.phase !== 'over') {
+      G.paused = false;
+      G.pauseStarted = 0;
+      if (G.turn === 'human' && G.phase === 'aim' && pointer.over) {
+        view.aim = { x: pointer.last.x, y: pointer.last.y, who: 'human' };
+      }
+    }
+    updateHUD();
+  }
+
+  function setDifficulty(level) {
+    if (!DIFFICULTIES[level] || difficulty === level) return;
+    difficulty = level;
+    saveDifficulty();
+    updateSettingsUI();
+    updateHUD();
+    showToast('AI 难度：' + DIFFICULTIES[level].label + ' · 下一手生效', '', 1600);
+  }
+
   function handleOrientationChange() {
     if (!isLandscape() && G.cheatOpen) closeCheat();
     if (!ui.pauseOverlay.hidden) {
@@ -2827,8 +3159,8 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     resetArmed = false;
     if (resetTimer) clearTimeout(resetTimer);
     resetTimer = null;
-    ui.resetSeries.textContent = '重置比分';
-    ui.resetSeries.classList.remove('confirm');
+    ui.settingsClearStats.textContent = '清空比分';
+    ui.settingsClearStats.classList.remove('confirm');
   }
 
   function showResult() {
@@ -2872,26 +3204,30 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
   function resetSeries() {
     if (!resetArmed) {
       resetArmed = true;
-      ui.resetSeries.textContent = '再点一次确认';
-      ui.resetSeries.classList.add('confirm');
+      ui.settingsClearStats.textContent = '再点一次确认';
+      ui.settingsClearStats.classList.add('confirm');
       if (resetTimer) clearTimeout(resetTimer);
       resetTimer = setTimeout(disarmReset, 3200);
       return;
     }
     disarmReset();
+    closeSettings();
     series.you = 0;
     series.ai = 0;
     series.draws = 0;
+    series.radiusSum = 0;
+    series.radiusCount = 0;
     G.round = 1;
     series.round = 1;
     saveSeries();
+    updateSettingsUI();
     newRound();
-    showToast('比分已重置 · 新的一局', '');
+    showToast('比分和投掷统计已清空 · 新的一局', '');
   }
 
   /* ---------------- input ---------------- */
   function canHumanAim() {
-    return !G.paused && !G.cheatOpen && G.phase === 'aim' && G.turn === 'human';
+    return !G.paused && !G.cheatOpen && !G.settingsOpen && G.phase === 'aim' && G.turn === 'human';
   }
 
   function boardPoint(e) {
@@ -2977,6 +3313,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     const key = e.key || '';
 
     if (key === 'Escape') {
+      if (G.settingsOpen) { e.preventDefault(); closeSettings(); return; }
       if (G.cheatOpen) { e.preventDefault(); closeCheat(); return; }
       if (!ui.pauseOverlay.hidden) {
         e.preventDefault();
@@ -2992,6 +3329,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     }
 
     if (!isLandscape()) return;
+    if (G.settingsOpen) return;
     const target = e.target;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -3083,7 +3421,21 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
       ui.overlay.hidden = true;
       ui.nextInline.hidden = false;
     });
-    ui.resetSeries.addEventListener('click', resetSeries);
+    ui.settingsBtn.addEventListener('click', () => { Sound.ui(); openSettings(); });
+    ui.settingsBtnFoot.addEventListener('click', () => { Sound.ui(); openSettings(); });
+    ui.settingsCloseBtn.addEventListener('click', closeSettings);
+    ui.settingsResumeBtn.addEventListener('click', closeSettings);
+    ui.settingsClearStats.addEventListener('click', resetSeries);
+    ui.difficultyBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const level = btn.dataset.difficulty;
+        Sound.ui();
+        setDifficulty(level);
+      });
+    });
+    ui.settingsOverlay.addEventListener('click', (e) => {
+      if (e.target === ui.settingsOverlay) closeSettings();
+    });
 
     for (const btn of [ui.pauseBtn, ui.pauseBtnSide]) {
       btn.addEventListener('click', () => { Sound.ui(); togglePause(); });
@@ -3125,6 +3477,7 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
     G.aiColor = E.opposite(G.humanColor);
     setThrowRadius(G.throwRadius);
     ui.cheatDefaultLabel.textContent = '默认 ' + E.AIM_RING.toFixed(1);
+    updateSettingsUI();
     newRound();
     requestAnimationFrame(frame);
 
@@ -3140,6 +3493,12 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
       resume: resumeGame,
       restart: restartCurrentGame,
       cheat: openCheat,
+      settings: openSettings,
+      closeSettings,
+      difficulty: () => difficulty,
+      setDifficulty,
+      avgRadius: playerAvgRadius,
+      aiBaseRadius,
     };
   }
 

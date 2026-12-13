@@ -16,7 +16,12 @@
     youCard: $('youCard'), youDisc: $('youDisc'), youColor: $('youColor'), youFirst: $('youFirst'),
     aiCard: $('aiCard'), aiDisc: $('aiDisc'), aiColor: $('aiColor'), aiFirst: $('aiFirst'),
     throwBtn: $('throwBtn'), throwHint: $('throwHint'),
-    seriesLine: $('seriesLine'), resetSeries: $('resetSeries'),
+    seriesLine: $('seriesLine'), settingsBtn: $('settingsBtn'), settingsBtnFoot: $('settingsBtnFoot'),
+    settingsOverlay: $('settingsOverlay'), settingsCloseBtn: $('settingsCloseBtn'),
+    settingsResumeBtn: $('settingsResumeBtn'), settingsClearStats: $('settingsClearStats'),
+    settingsAvgRadius: $('settingsAvgRadius'), settingsAiBase: $('settingsAiBase'),
+    statsSample: $('statsSample'), difficultyHint: $('difficultyHint'),
+    difficultyBtns: Array.from(document.querySelectorAll('.difficulty-btn')),
     overlay: $('resultOverlay'), resultKicker: $('resultKicker'), resultMedal: $('resultMedal'),
     resultTitle: $('resultTitle'), resultDesc: $('resultDesc'), resultYou: $('resultYou'), resultAi: $('resultAi'),
     nextRoundBtn: $('nextRoundBtn'), nextRoundHint: $('nextRoundHint'), inspectBtn: $('inspectBtn'),
@@ -37,6 +42,13 @@
   const LETTERS = 'ABCDEFGHJKLMNOPQRST';
   const STORAGE_SERIES = 'throw-gomoku-series-v1';
   const STORAGE_SOUND = 'throw-gomoku-sound-v1';
+  const STORAGE_DIFFICULTY = 'throw-gomoku-difficulty-v1';
+  const DIFFICULTIES = {
+    novice: { label: '新手', hint: '现有启发式', radiusFactor: 1.0 },
+    veteran: { label: '老手', hint: '标准五子棋 AI', radiusFactor: 0.8 },
+    master: { label: '大师', hint: '更深层搜索', radiusFactor: 0.65 },
+  };
+  let difficulty = loadDifficulty();
 
   let CW = 600, CH = 600, DPR = 1, pad = 38, cell = 29;
   let boardLayerReady = false;
@@ -61,6 +73,8 @@
     charging: false,
     chargeStart: 0,
     aimRadius: E.AIM_RING,
+    settingsOpen: false,
+    settingsWasPaused: false,
   };
 
   const pointer = {
@@ -192,7 +206,7 @@
   })();
 
   function loadSeries() {
-    const fallback = { you: 0, ai: 0, draws: 0, round: 1 };
+    const fallback = { you: 0, ai: 0, draws: 0, round: 1, radiusSum: 0, radiusCount: 0 };
     try {
       const raw = localStorage.getItem(STORAGE_SERIES);
       if (!raw) return fallback;
@@ -203,8 +217,38 @@
         ai: clampInt(s.ai, 0, 999),
         draws: clampInt(s.draws, 0, 999),
         round: clampInt(s.round, 1, 999),
+        radiusSum: Math.max(0, Number(s.radiusSum) || 0),
+        radiusCount: clampInt(s.radiusCount, 0, 999999),
       };
     } catch (e) { return fallback; }
+  }
+
+  function loadDifficulty() {
+    try {
+      const v = localStorage.getItem(STORAGE_DIFFICULTY);
+      return DIFFICULTIES[v] ? v : 'novice';
+    } catch (e) { return 'novice'; }
+  }
+
+  function saveDifficulty() {
+    try { localStorage.setItem(STORAGE_DIFFICULTY, difficulty); } catch (e) {}
+  }
+
+  function playerAvgRadius() {
+    if (!series.radiusCount) return E.AIM_RING;
+    return series.radiusSum / series.radiusCount;
+  }
+
+  function aiBaseRadius() {
+    const factor = (DIFFICULTIES[difficulty] || DIFFICULTIES.novice).radiusFactor;
+    return clamp(playerAvgRadius() * factor, 0.55, 2.2);
+  }
+
+  function recordHumanRadius(radius) {
+    if (!Number.isFinite(radius) || radius <= 0) return;
+    series.radiusSum += radius;
+    series.radiusCount += 1;
+    saveSeries();
   }
 
   function loadSoundMuted() {
@@ -914,6 +958,7 @@
     try {
       localStorage.setItem(STORAGE_SERIES, JSON.stringify({
         you: series.you, ai: series.ai, draws: series.draws, round: G.round,
+        radiusSum: series.radiusSum, radiusCount: series.radiusCount,
       }));
     } catch (e) {}
   }
@@ -937,7 +982,8 @@
     ui.scoreYou.textContent = series.you;
     ui.scoreAi.textContent = series.ai;
     ui.scoreDraws.textContent = '和 ' + series.draws;
-    ui.seriesLine.textContent = '你 ' + series.you + ' 胜 · AI ' + series.ai + ' 胜 · 和棋 ' + series.draws;
+    ui.seriesLine.textContent = '你 ' + series.you + ' 胜 · AI ' + series.ai + ' 胜 · 和棋 ' + series.draws +
+      ' · 难度 ' + DIFFICULTIES[difficulty].label + ' · 平均半径 ' + playerAvgRadius().toFixed(2);
     ui.roundChip.textContent = '第 ' + G.round + ' 局';
     ui.compactRound.textContent = '第 ' + G.round + ' 局';
 
@@ -991,7 +1037,7 @@
       sub = '落点正在计算，碰撞与吸附会自动完成。';
     } else if (G.phase === 'thinking') {
       title = 'AI 正在计算';
-      sub = '它在按正常五子棋的攻防形状寻找最佳交叉点…';
+      sub = '难度「' + DIFFICULTIES[difficulty].label + '」：按标准五子棋攻防搜索最佳交叉点…';
     } else if (G.phase === 'ai-aim') {
       title = 'AI 锁定目标';
       sub = G.aiMove ? ('目标 ' + coordName(G.aiMove.x, G.aiMove.y) + '，但投掷仍会随机偏移。') : '准备投掷。';
@@ -1041,10 +1087,13 @@
     G.paused = false;
     G.pauseStarted = 0;
     G.cheatOpen = false;
+    G.settingsOpen = false;
+    G.settingsWasPaused = false;
     disarmReset();
     resetPauseOverlay();
     ui.pauseOverlay.hidden = true;
     ui.cheatOverlay.hidden = true;
+    ui.settingsOverlay.hidden = true;
     G.board = E.createBoard();
     G.lastMove = null;
     G.winInfo = null;
@@ -1092,13 +1141,15 @@
     await delay(350 + Math.random() * 220);
     if (session !== G.session || G.phase === 'over') return;
 
-    const move = E.chooseMove(G.board, G.aiColor);
+    const move = difficulty === 'novice'
+      ? E.chooseMove(G.board, G.aiColor)
+      : E.chooseMoveAdvanced(G.board, G.aiColor, difficulty);
     if (!move) {
       finishDraw(session);
       return;
     }
     G.aiMove = move;
-    const aiRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+    const aiRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, aiBaseRadius());
     view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: aiRadius };
     G.phase = 'ai-aim';
     updateHUD();
@@ -1113,7 +1164,7 @@
     while (attempt < 9) {
       if (session !== G.session || G.phase === 'over') return;
       if (attempt > 0) {
-        const retryRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+        const retryRadius = E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, aiBaseRadius());
         view.aiAim = { x: move.x, y: move.y, who: 'ai', radius: retryRadius };
         G.phase = 'ai-aim';
         updateHUD();
@@ -1121,7 +1172,7 @@
         if (session !== G.session || G.phase === 'over') return;
       }
       const aiRadius = (view.aiAim && view.aiAim.radius)
-        || E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, G.throwRadius);
+        || E.throwRangeAt(Math.random() * E.THROW_CYCLE_MS, aiBaseRadius());
       view.aiAim = null;
       G.phase = 'resolving';
       updateHUD();
@@ -1458,6 +1509,7 @@
     if (G.paused || G.cheatOpen || G.phase !== 'aim' || G.turn !== 'human') return;
     if (!aim) aim = { x: 9, y: 9 };
     const throwRadius = Number.isFinite(radius) ? radius : G.throwRadius;
+    recordHumanRadius(throwRadius);
     Sound.unlock();
     const session = G.session;
     G.phase = 'resolving';
@@ -1505,7 +1557,7 @@
   }
 
   function openPause(confirmRestart) {
-    if (G.phase === 'over' || G.cheatOpen) return;
+    if (G.phase === 'over' || G.cheatOpen || G.settingsOpen) return;
     if (G.paused) {
       if (confirmRestart) updatePauseUI(true);
       return;
@@ -1520,7 +1572,7 @@
   }
 
   function resumeGame() {
-    if (G.cheatOpen) return;
+    if (G.cheatOpen || G.settingsOpen) return;
     if (!G.paused) return;
     ui.pauseOverlay.hidden = true;
     ui.pauseConfirm.hidden = true;
@@ -1533,7 +1585,7 @@
   }
 
   function togglePause() {
-    if (G.cheatOpen) return;
+    if (G.cheatOpen || G.settingsOpen) return;
     if (G.phase === 'over') return;
     if (G.paused) resumeGame();
     else openPause(false);
@@ -1564,7 +1616,7 @@
   }
 
   function openCheat() {
-    if (!isLandscape() || G.cheatOpen || G.paused || G.phase === 'over') return;
+    if (!isLandscape() || G.cheatOpen || G.paused || G.settingsOpen || G.phase === 'over') return;
     G.cheatOpen = true;
     G.paused = true;
     G.pauseStarted = performance.now();
@@ -1589,6 +1641,63 @@
     updateHUD();
   }
 
+  function updateSettingsUI() {
+    const cfg = DIFFICULTIES[difficulty] || DIFFICULTIES.novice;
+    ui.difficultyHint.textContent = cfg.hint;
+    ui.difficultyBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.difficulty === difficulty);
+    });
+    const avg = playerAvgRadius();
+    const aiBase = aiBaseRadius();
+    ui.settingsAvgRadius.textContent = avg.toFixed(2);
+    ui.settingsAiBase.textContent = aiBase.toFixed(2);
+    ui.statsSample.textContent = series.radiusCount
+      ? series.radiusCount + ' 次投掷 · 平均 ' + avg.toFixed(2) + ' 格'
+      : '尚无样本 · 按默认 1.8 格';
+  }
+
+  function openSettings() {
+    if (G.settingsOpen || G.cheatOpen) return;
+    G.settingsOpen = true;
+    G.settingsWasPaused = G.paused;
+    if (!G.paused && G.phase !== 'over') {
+      G.paused = true;
+      G.pauseStarted = performance.now();
+    }
+    stopCharge();
+    view.aim = null;
+    updateSettingsUI();
+    ui.settingsOverlay.hidden = false;
+    updateHUD();
+    setTimeout(() => { try { ui.settingsResumeBtn.focus(); } catch (e) {} }, 40);
+  }
+
+  function closeSettings() {
+    if (!G.settingsOpen) return;
+    G.settingsOpen = false;
+    ui.settingsOverlay.hidden = true;
+    disarmReset();
+    const wasPaused = G.settingsWasPaused;
+    G.settingsWasPaused = false;
+    if (!wasPaused && G.phase !== 'over') {
+      G.paused = false;
+      G.pauseStarted = 0;
+      if (G.turn === 'human' && G.phase === 'aim' && pointer.over) {
+        view.aim = { x: pointer.last.x, y: pointer.last.y, who: 'human' };
+      }
+    }
+    updateHUD();
+  }
+
+  function setDifficulty(level) {
+    if (!DIFFICULTIES[level] || difficulty === level) return;
+    difficulty = level;
+    saveDifficulty();
+    updateSettingsUI();
+    updateHUD();
+    showToast('AI 难度：' + DIFFICULTIES[level].label + ' · 下一手生效', '', 1600);
+  }
+
   function handleOrientationChange() {
     if (!isLandscape() && G.cheatOpen) closeCheat();
     if (!ui.pauseOverlay.hidden) {
@@ -1605,8 +1714,8 @@
     resetArmed = false;
     if (resetTimer) clearTimeout(resetTimer);
     resetTimer = null;
-    ui.resetSeries.textContent = '重置比分';
-    ui.resetSeries.classList.remove('confirm');
+    ui.settingsClearStats.textContent = '清空比分';
+    ui.settingsClearStats.classList.remove('confirm');
   }
 
   function showResult() {
@@ -1650,26 +1759,30 @@
   function resetSeries() {
     if (!resetArmed) {
       resetArmed = true;
-      ui.resetSeries.textContent = '再点一次确认';
-      ui.resetSeries.classList.add('confirm');
+      ui.settingsClearStats.textContent = '再点一次确认';
+      ui.settingsClearStats.classList.add('confirm');
       if (resetTimer) clearTimeout(resetTimer);
       resetTimer = setTimeout(disarmReset, 3200);
       return;
     }
     disarmReset();
+    closeSettings();
     series.you = 0;
     series.ai = 0;
     series.draws = 0;
+    series.radiusSum = 0;
+    series.radiusCount = 0;
     G.round = 1;
     series.round = 1;
     saveSeries();
+    updateSettingsUI();
     newRound();
-    showToast('比分已重置 · 新的一局', '');
+    showToast('比分和投掷统计已清空 · 新的一局', '');
   }
 
   /* ---------------- input ---------------- */
   function canHumanAim() {
-    return !G.paused && !G.cheatOpen && G.phase === 'aim' && G.turn === 'human';
+    return !G.paused && !G.cheatOpen && !G.settingsOpen && G.phase === 'aim' && G.turn === 'human';
   }
 
   function boardPoint(e) {
@@ -1755,6 +1868,7 @@
     const key = e.key || '';
 
     if (key === 'Escape') {
+      if (G.settingsOpen) { e.preventDefault(); closeSettings(); return; }
       if (G.cheatOpen) { e.preventDefault(); closeCheat(); return; }
       if (!ui.pauseOverlay.hidden) {
         e.preventDefault();
@@ -1770,6 +1884,7 @@
     }
 
     if (!isLandscape()) return;
+    if (G.settingsOpen) return;
     const target = e.target;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -1861,7 +1976,21 @@
       ui.overlay.hidden = true;
       ui.nextInline.hidden = false;
     });
-    ui.resetSeries.addEventListener('click', resetSeries);
+    ui.settingsBtn.addEventListener('click', () => { Sound.ui(); openSettings(); });
+    ui.settingsBtnFoot.addEventListener('click', () => { Sound.ui(); openSettings(); });
+    ui.settingsCloseBtn.addEventListener('click', closeSettings);
+    ui.settingsResumeBtn.addEventListener('click', closeSettings);
+    ui.settingsClearStats.addEventListener('click', resetSeries);
+    ui.difficultyBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const level = btn.dataset.difficulty;
+        Sound.ui();
+        setDifficulty(level);
+      });
+    });
+    ui.settingsOverlay.addEventListener('click', (e) => {
+      if (e.target === ui.settingsOverlay) closeSettings();
+    });
 
     for (const btn of [ui.pauseBtn, ui.pauseBtnSide]) {
       btn.addEventListener('click', () => { Sound.ui(); togglePause(); });
@@ -1903,6 +2032,7 @@
     G.aiColor = E.opposite(G.humanColor);
     setThrowRadius(G.throwRadius);
     ui.cheatDefaultLabel.textContent = '默认 ' + E.AIM_RING.toFixed(1);
+    updateSettingsUI();
     newRound();
     requestAnimationFrame(frame);
 
@@ -1918,6 +2048,12 @@
       resume: resumeGame,
       restart: restartCurrentGame,
       cheat: openCheat,
+      settings: openSettings,
+      closeSettings,
+      difficulty: () => difficulty,
+      setDifficulty,
+      avgRadius: playerAvgRadius,
+      aiBaseRadius,
     };
   }
 

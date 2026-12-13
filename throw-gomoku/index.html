@@ -40,6 +40,12 @@
         <span class="score-side"><b id="scoreAi">0</b><span>AI</span><i class="mini-stone white"></i></span>
         <span class="draws" id="scoreDraws">和 0</span>
       </div>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M12 3.3v2.1M12 18.6v2.1M20.7 12h-2.1M5.4 12H3.3M18.1 5.9l-1.5 1.5M7.4 16.6l-1.5 1.5M18.1 18.1l-1.5-1.5M7.4 7.4 5.9 5.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
       <button class="icon-btn" id="soundToggle" aria-label="切换音效" title="音效">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path id="soundIcon" d="M4 9.5v5h3.2L12 18V6L7.2 9.5H4Z" fill="currentColor" fill-opacity=".9"/>
@@ -145,7 +151,7 @@
 
       <footer class="series-foot">
         <div><span class="eyebrow">累计战绩</span><p id="seriesLine">你 0 胜 · AI 0 胜 · 和棋 0</p></div>
-        <button class="text-btn" id="resetSeries">重置比分</button>
+        <button class="text-btn" id="settingsBtnFoot">设置</button>
       </footer>
     </aside>
   </main>
@@ -202,6 +208,43 @@
       <input class="cheat-slider" id="cheatRadius" type="range" min="0.5" max="4" step="0.1" value="1.8" />
       <div class="cheat-scale"><span>0.5</span><span id="cheatDefaultLabel">默认 1.8</span><span>4.0</span></div>
       <button class="primary wide" id="cheatResumeBtn"><span>返回游戏</span><small>关闭作弊面板</small></button>
+    </div>
+  </div>
+
+  <div class="overlay settings-overlay" id="settingsOverlay" hidden>
+    <div class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="cheat-head">
+        <span class="eyebrow">SETTINGS</span>
+        <button class="cheat-close" id="settingsCloseBtn" type="button" aria-label="关闭设置">×</button>
+      </div>
+      <h2 id="settingsTitle">设置</h2>
+
+      <section class="settings-section">
+        <div class="settings-label"><span>AI 难度</span><small id="difficultyHint">新手使用当前算法</small></div>
+        <div class="difficulty-grid">
+          <button class="difficulty-btn" type="button" data-difficulty="novice">
+            <b>新手</b><span>现有启发式</span>
+          </button>
+          <button class="difficulty-btn" type="button" data-difficulty="veteran">
+            <b>老手</b><span>标准五子棋 AI</span>
+          </button>
+          <button class="difficulty-btn" type="button" data-difficulty="master">
+            <b>大师</b><span>更深层搜索</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="settings-section settings-stats">
+        <div class="settings-label"><span>投掷统计</span><small id="statsSample">尚无样本</small></div>
+        <div class="stats-grid">
+          <div><span>你的平均半径</span><b id="settingsAvgRadius">1.8</b><small>格</small></div>
+          <div><span>AI 基准半径</span><b id="settingsAiBase">1.8</b><small>格</small></div>
+        </div>
+        <p class="settings-note">AI 半径与你的历史平均半径正相关；难度越高，AI 越准。</p>
+        <button class="text-btn clear-stats" id="settingsClearStats" type="button">清空比分</button>
+      </section>
+
+      <button class="primary wide" id="settingsResumeBtn" type="button"><span>返回游戏</span><small>设置会自动保存</small></button>
     </div>
   </div>
 

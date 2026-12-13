@@ -20,12 +20,12 @@
   // 最小半径的停留时间刻意很短，形成“窗口期”。
   const THROW_RANGE_MIN = 0.55;
   const THROW_RANGE_MAX = 2.2;
-  const THROW_CYCLE_MS = 2200;
-  const THROW_SHRINK_MS = 720;
-  const THROW_MIN_HOLD_MS = 140;
-  const THROW_EXPAND_MS = 780;
-  const THROW_MAX_HOLD_MS = 140;
-  const THROW_RETURN_MS = 420;
+  const THROW_CYCLE_MS = 1100;
+  const THROW_SHRINK_MS = 360;
+  const THROW_MIN_HOLD_MS = 70;
+  const THROW_EXPAND_MS = 390;
+  const THROW_MAX_HOLD_MS = 70;
+  const THROW_RETURN_MS = 210;
 
   function createBoard() { return new Uint8Array(SIZE * SIZE); }
   function idx(x, y) { return y * SIZE + x; }
@@ -231,6 +231,30 @@
 
   const WINDOW_SCORE = [0, 3, 45, 900, 80000, 30000000];
 
+  // 标准五子棋 AI：把棋型窗口 + alpha-beta 搜索复用起来。
+  // 这里预先把所有长度为 5 的窗口存好，避免每个叶子节点重新生成。
+  const SEARCH_WINDOW_SCORE = [0, 2, 20, 320, 8000, 600000];
+  const SEARCH_WIN = 1e12;
+  const SEARCH_WINDOWS = (() => {
+    const list = [];
+    const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    for (const [dx, dy] of dirs) {
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const ex = x + dx * 4;
+          const ey = y + dy * 4;
+          if (!inBounds(ex, ey)) continue;
+          const cells = [];
+          for (let k = 0; k < 5; k++) {
+            cells.push(idx(x + dx * k, y + dy * k));
+          }
+          list.push(cells);
+        }
+      }
+    }
+    return list;
+  })();
+
   /**
    * 假设 color 落在 (x,y)，这个点对 color 的价值。
    * 4 个方向 × 所有包含该点的五格窗口 + 连子活口评估。
@@ -345,6 +369,110 @@
     return n;
   }
 
+  /** 标准棋型评估：从 color 视角看所有五格窗口，正分有利 */
+  function evaluateBoard(board, color) {
+    const opp = opposite(color);
+    let score = 0;
+    for (let w = 0; w < SEARCH_WINDOWS.length; w++) {
+      const cells = SEARCH_WINDOWS[w];
+      let own = 0;
+      let other = 0;
+      for (let k = 0; k < 5; k++) {
+        const v = board[cells[k]];
+        if (v === color) own++;
+        else if (v === opp) { other++; break; }
+      }
+      if (other) continue;
+      if (own) score += SEARCH_WINDOW_SCORE[own];
+    }
+    // 对方向的反向窗口分数由下一层视角处理；这里只奖励自己的棋型，惩罚已隐含在对手视角。
+    return score;
+  }
+
+  function orderedCandidates(board, color, limit) {
+    const raw = candidates(board, 2);
+    if (!raw.length) return [];
+    const opp = opposite(color);
+    const scored = raw.map((c) => {
+      const own = scorePoint(board, c.x, c.y, color);
+      const def = scorePoint(board, c.x, c.y, opp);
+      return {
+        x: c.x,
+        y: c.y,
+        order: own * 1.0 + def * 1.08 + centerBonus(c.x, c.y) + neighborDensity(board, c.x, c.y) * 4,
+      };
+    });
+    scored.sort((a, b) => b.order - a.order);
+    return scored.slice(0, limit);
+  }
+
+  function negamax(board, color, depth, alpha, beta, ply, innerLimit) {
+    if (depth <= 0) return evaluateBoard(board, color);
+    const moves = orderedCandidates(board, color, innerLimit);
+    if (!moves.length) return 0;
+    const opp = opposite(color);
+    let best = -Infinity;
+    for (const m of moves) {
+      const i = idx(m.x, m.y);
+      board[i] = color;
+      let value;
+      if (checkWin(board, m.x, m.y, color)) {
+        value = SEARCH_WIN - ply * 1000;
+      } else {
+        value = -negamax(board, opp, depth - 1, -beta, -alpha, ply + 1, innerLimit);
+      }
+      board[i] = EMPTY;
+      if (value > best) best = value;
+      if (value > alpha) alpha = value;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+
+  /**
+   * 老手/大师：标准五子棋式 alpha-beta。
+   * 老手 2 层，大师 4 层；候选点按攻防棋型排序，窗口评估做叶子。
+   */
+  function chooseMoveAdvanced(board, aiColor, level) {
+    if (countStones(board) === 0) {
+      return { x: 9, y: 9, score: 0, reason: 'center' };
+    }
+    const opp = opposite(aiColor);
+    const all = candidates(board, 2);
+    if (!all.length) return null;
+
+    // 一步成五必须先走，避免搜索为了“更好形状”错过直接胜利。
+    const wins = all.filter((c) => wouldWin(board, c.x, c.y, aiColor));
+    if (wins.length) {
+      wins.sort((a, b) => centerBonus(b.x, b.y) - centerBonus(a.x, a.y));
+      return { x: wins[0].x, y: wins[0].y, score: Infinity, reason: 'win' };
+    }
+
+    const master = level === 'master';
+    const depth = master ? 4 : 2;
+    const rootLimit = master ? 14 : 18;
+    const innerLimit = master ? 9 : 12;
+    const moves = orderedCandidates(board, aiColor, rootLimit);
+    let best = null;
+    let alpha = -Infinity;
+    for (const m of moves) {
+      const i = idx(m.x, m.y);
+      board[i] = aiColor;
+      let score;
+      if (checkWin(board, m.x, m.y, aiColor)) {
+        score = SEARCH_WIN;
+      } else {
+        score = -negamax(board, opp, depth - 1, -Infinity, -alpha, 1, innerLimit);
+      }
+      board[i] = EMPTY;
+      if (!best || score > best.score) {
+        best = { x: m.x, y: m.y, score, reason: master ? 'master-search' : 'veteran-search' };
+      }
+      if (score > alpha) alpha = score;
+    }
+    return best;
+  }
+
   /** 供 UI 判断瞄准点附近有没有碰撞风险 */
   function collisionRisk(board, gx, gy) {
     return !!findCollision(board, gx, gy, COLLISION_RADIUS + 0.18);
@@ -359,7 +487,7 @@
     checkWin, wouldWin, isFull, countStones,
     throwRangeInfo, throwRangeAt,
     snapToGrid, nearestEmptyCell, anyEmptyCell,
-    scatter, findCollision, candidates, scorePoint, chooseMove, neighborDensity,
-    collisionRisk,
+    scatter, findCollision, candidates, scorePoint, chooseMove, chooseMoveAdvanced,
+    evaluateBoard, neighborDensity, collisionRisk,
   };
 });
